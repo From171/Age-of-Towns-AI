@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>群镇纪元 · 河谷镇</title>
+<link rel="stylesheet" href="town.css">
+<script defer src="icons.js"></script>
+<script defer src="town.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+<div class="brand"><svg viewBox="0 0 48 52" width="40" height="44" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6Q15 8 24 2Q33 8 42 6V26Q41 41 24 49Q7 41 6 26Z"/><path fill="currentColor" stroke="none" d="M12 31V17h5v4h4v-8h-3l6-7 6 7h-3v8h4v-4h5v14H26v-5a2 2 0 0 0-4 0v5Z"/><path d="M13 35q5-3 11 0t11 0m-18 4q4-2 7 0t7 0"/></svg>群镇纪元</div>
+<nav class="row">
+<button data-page="home" class="active"><i data-i="town"></i>城镇总览</button>
+<button data-page="market"><i data-i="scale"></i>市场与仓储</button>
+<button data-page="book"><i data-i="book"></i>月度账本</button>
+</nav>
+<div class="tools row"><span id="save"></span><button data-action="help" title="玩法指南" aria-label="玩法指南"><i data-i="help"></i></button><button data-action="settings" title="存档管理" aria-label="存档管理"><i data-i="gear"></i></button></div>
+</div></header>
+<section class="valley">
+<div class="wrap row">
+<div><div class="over"><b></b>城 镇 管 理<b></b></div><h1>河谷镇</h1><div id="date"></div></div>
+<div class="turn row"><button data-action="undo" id="undo" title="撤回上月" aria-label="撤回上月" disabled><i data-i="undo"></i></button><button id="next" data-action="advance" disabled>推进一月<i data-i="next"></i></button></div>
+</div></section>
+<main class="wrap">
+<div id="stocks"></div>
+<div id="issue" role="alert"></div>
+<div id="panels"><p>正在打开城镇账册…</p></div>
+<footer><span>群镇纪元　/　河谷镇</span><span id="foot"></span></footer>
+</main>
+<dialog><div id="dialog"></div><button class="close" data-action="close" aria-label="关闭">×</button></dialog>
+<div id="notice" role="status"></div>
+</body></html>
