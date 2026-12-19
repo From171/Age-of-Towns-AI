@@ -64,9 +64,13 @@ static class Checks
         Verify(loss.Land.Jobs[3]==0 && loss.Sectors[3].Production==0 && loss.Changes.Displaced>0 &&
                loss.After.Unemployed>100 && closed.Preview!.Well.JobPenalty>12,"拆除、失业及次月幸福度");
         var hiring=new Population();
-        var hiresCap=hiring.Advance(new Random(7),[0,0,0,0,0,0,0,10000],false,0,
-             [200,80,92,116,72,72,84,2000],[0,0,0,0,0,0,0,67]);
-        Verify(hiresCap.Chosen[7]<=3 && hiresCap.Openings[7]==3,"高回报产业仅补实际缺口");
+        Array.Clear(hiring.workingPop);
+        hiring.workingPop[3]=new([250,0,0,0,0,0,0,0,98]);
+        hiring.ChildPop[^1]=2;
+        var hired=hiring.Advance(new Random(7),new decimal[Market.Count],false,0,
+             [250,0,0,0,0,0,0,100]);
+        Verify(hired.YoungHires[7]==2 && hired.Rehired[7]==98 && hired.Unemployed==0 &&
+               hiring.Count().Jobs[7]==100,"即使评分为零，100 个空岗也能当月全部招满");
         // 保留一名待业者和在职农民，让新行业提供极高收益。
         for(int gap=2;gap<=4;gap++)
         {
@@ -75,7 +79,7 @@ static class Checks
             queue.workingPop[3]=new([250,0,0,0,0,0,0,0,1]);
             queue.ChildPop[^1]=2;
             var c1=queue.Advance(new Random(7),[0,0,0,0,0,0,0,10000],false,0,
-                 [250,0,0,0,0,0,0,2000],[0,0,0,0,0,0,0,gap]);
+                 [250,0,0,0,0,0,0,gap]);
             Verify(c1.YoungHires[7]==2 && c1.Rehired[7]==(gap>2?1:0) &&
                    queue.Count().Jobs[7]==Math.Min(3,gap) && c1.Applicants==3,"新成年优先，其次失业者，在职者不转职");
         }
@@ -87,6 +91,43 @@ static class Checks
                hires.Rehired.Sum()==4-hires.Adults && pop.Count().Jobs.Sum()==4 && pop.Count().Unemployed>0,
                "新成年优先、失业补位、空缺不足");
     }
+    static void CheckPlayback()
+    {
+        var cache=new Playback();
+        var blank=Orders.Default;
+        var first=Build(16,0) with {Acts=[5],Deals=[new(0,100,3,1)]};
+        Orders[] history=[first,blank,blank,blank,blank,blank,blank,blank,blank,blank,blank,blank,blank];
+        var baseline=new Simulation(history,blank).Replay();
+        for(int n=0;n<=history.Length;n++)
+        {
+            var frame=cache.Run(new Simulation(history[..n],blank));
+            var delta=Playback.Changes(frame,Math.Max(0,n-1));
+            if(n>0)Verify(JsonSerializer.Serialize(delta.Ledger.Single())==
+                JsonSerializer.Serialize(baseline.Ledger[n-1]),"逐月增量账本等于完整重演");
+            if(n==history.Length)Verify(JsonSerializer.Serialize(frame)==JsonSerializer.Serialize(baseline),
+                "跨年累计、施工、交易、月龄和预演完全一致");
+        }
+        void Compare(Simulation candidate)=>Verify(JsonSerializer.Serialize(cache.Run(candidate))==
+            JsonSerializer.Serialize(candidate.Replay()),"暂停改令、回退、历史分支与种子隔离");
+        // 使用本局实际邀约，覆盖接受后立即读档、播放跨月和清空缓存后的读档。
+        var start=new Simulation([blank,blank],blank);
+        var offer=cache.Run(start).Preview!.World.Requests.First(o=>o.Deal.Months>1);
+        var accepted=Trade(offer.Deal);
+        var pending=start with {Draft=accepted};
+        Compare(pending);
+        var resumed=start with {History=[..start.History,accepted,blank,blank]};
+        var continued=cache.Run(resumed);
+        Verify(continued.Ledger.Skip(2).All(r=>r.World.Trades.Count(t=>t.Request==offer.Id)==1) &&
+               JsonSerializer.Serialize(new Playback().Run(resumed))==JsonSerializer.Serialize(continued),
+               "新局接受三月合约，刷新和续玩每期只发运一次");
+        Compare(new(history[..12],Act(12)));
+        Compare(new(history[..12],blank));
+        Compare(new([blank,blank,blank],first));
+        Compare(new([first,blank],blank,2));
+        Rejected(()=>cache.Run(new([first,first],blank)));
+        Compare(new([first,blank],blank));
+    }
+
     public static void Run()
     {
         var normal=Orders.Default;
@@ -110,6 +151,7 @@ static class Checks
         Verify(Population.AllocateJobs(100,b.Sectors.Select(s=>s.Profit).ToArray())[0] <
                Population.AllocateJobs(100,subsidy.Sectors.Select(s=>s.Profit).ToArray())[0],"岗位充足时补贴吸引择业");
         CheckLandAndJobs();
+        CheckPlayback();
         Verify(First(Act(12)).Well.Happiness>b.Well.Happiness,"幸福提升");
         Verify(First(Act(10)).Well.Capacity==3200,"住房");
         Verify(Welfare.Growth(1200,2400,1)>Welfare.Growth(1100,2400,1) &&
@@ -247,7 +289,10 @@ static class Checks
             Verify(r.Ages.Sum()==r.After.Total && r.Ages.Take(16).Sum()==r.After.Children &&
                 r.Ages.Skip(60).Sum()==r.After.Elderly, "分龄对账");
             Verify(r.Before.Total+r.Changes.Born-r.Changes.Natural-r.HungerDeaths==r.After.Total,"人口");
-            Verify(r.Changes.Chosen.Select((v,k)=>v<=r.Changes.Openings[k]).All(x=>x),"各批次共享招聘额度");
+            Verify(r.Changes.Chosen.Select((v,k)=>v<=r.Changes.Openings[k]).All(x=>x) &&
+                   r.Changes.Chosen.Sum()==Math.Min(r.Changes.Applicants,r.Changes.Openings.Sum()) &&
+                   r.Changes.YoungHires.Sum()==Math.Min(r.Changes.Adults,r.Changes.Openings.Sum()),
+                   "全部空岗先录用新成年人，再由失业者补满");
             Verify(r.Changes.Chosen.Sum()+r.Changes.Unemployed==r.Changes.Applicants+r.Changes.Displaced,"就业");
             Verify(r.Sectors.Select((s,i)=>s.Workers<=r.Land.Jobs[i] && s.OnDuty<=s.Workers).All(ok=>ok) &&
                    r.After.Working==r.After.Jobs.Sum()+r.After.Unemployed &&

@@ -1,5 +1,5 @@
 using TownAI;
-using System.Text.Json;
+
 
 if (args.Contains("--check"))
 {
@@ -24,9 +24,16 @@ app.MapGet("/result", () =>
         $"粮食 {food.Start} + {food.Made} − {food.Input} − {food.Used} = {food.End} 千克\n镇库 {first.Account.Money.End} 金\n城际成交 {first.World.Trades.Length} 笔",
         "text/plain; charset=utf-8");
 });
-app.MapPost("/simulate", (Simulation request) =>
+var playback=new Playback();
+app.MapPost("/simulate", (Simulation request, int? from, CancellationToken cancel) =>
 {
-    try { return Results.Ok(request.Replay()); }
+    try
+    {
+        if(from!=null && (from<0 || request.History==null || request.History.Length-from>1 || from>request.History.Length))
+            throw new ArgumentException("增量请求只支持本月或下一月。");
+        var result=playback.Run(request,cancel);
+        return from is int index?Results.Ok(Playback.Changes(result,index)):Results.Ok(result);
+    }
     catch (ArgumentException e) { return Results.BadRequest(e.Message); }
 });
 app.Run();

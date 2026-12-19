@@ -93,9 +93,17 @@ function showWorld(r){
   $('.routeInfo').hidden=!routesOn;
   $('[data-view="routes"]').classList.toggle('active',routesOn);
   $('[data-view="realm"]').classList.toggle('active',!routesOn);
-  $('#markers').innerHTML=mapData.towns.map(t=>
-    `<button id="town${t.id}" data-town="${t.id}" class="marker ${!t.id?'capital':''} ${page==='neighbor'&&focusTown===t.id?'target':''}" aria-label="进入${t.name}" title="${t.name} · ${fmt(t.population)} 人 · ${t.id?names[t.specialty]+'产区':'我的城镇'}">
-      <span>${t.id?art(t.specialty):icon('town')}${t.name}<small>${icon('people')}${fmt(result.preview?t.population:t.endPopulation)}</small></span></button>`).join('');
+  const markers=$('#markers');
+  if(!markers.children.length)markers.innerHTML=mapData.towns.map(t=>
+    `<button id="town${t.id}" data-town="${t.id}" class="marker ${!t.id?'capital':''}" aria-label="进入${t.name}">
+      <span>${t.id?art(t.specialty):icon('town')}${t.name}<small>${icon('people')}<b></b></small></span></button>`).join('');
+  for(const t of mapData.towns){
+    const marker=markers.children[t.id],population=fmt(result.preview?t.population:t.endPopulation);
+    marker.classList.toggle('target',page==='neighbor'&&focusTown===t.id);
+    marker.title=t.name+' · '+population+' 人 · '+(t.id?names[t.specialty]+'产区':'我的城镇');
+    const value=marker.querySelector('small b');
+    if(value.textContent!==population)value.textContent=population;
+  }
   const city=cityId>=0;
   $('#world').classList.toggle('city',city);
   $('#district').hidden=$('#cityBar').hidden=!city;

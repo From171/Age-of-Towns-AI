@@ -3,7 +3,7 @@ namespace TownAI;
 public sealed class Population
 {
     const int AdultAgeYears = 16, RetireAgeYears = 60, DeathAgeYears = 120;
-    public int[] ChildPop { get; } = new int[AdultAgeYears * 12];
+    public int[] ChildPop { get; private set; } = new int[AdultAgeYears * 12];
     const int N=Market.Count;
     [System.Runtime.CompilerServices.InlineArray(N+1)]
     public struct WorkingPop
@@ -14,8 +14,17 @@ public sealed class Population
         public int Total { get { int n=0; for(int i=0;i<=N;i++)n+=this[i]; return n; } }
         public WorkingPop(int[] counts) { counts.CopyTo(this[..]); }
     }
-    public WorkingPop[] workingPop { get; } = new WorkingPop[(RetireAgeYears - AdultAgeYears) * 12];
-    public int[] OldPop { get; } = new int[(DeathAgeYears - RetireAgeYears) * 12];
+    public WorkingPop[] workingPop { get; private set; } = new WorkingPop[(RetireAgeYears - AdultAgeYears) * 12];
+    public int[] OldPop { get; private set; } = new int[(DeathAgeYears - RetireAgeYears) * 12];
+
+    internal Population Fork()
+    {
+        var copy=(Population)MemberwiseClone();
+        copy.ChildPop=ChildPop.ToArray();
+        copy.workingPop=workingPop.ToArray();
+        copy.OldPop=OldPop.ToArray();
+        return copy;
+    }
 
     public record Census(int Children, int[] Jobs, int Elderly, int Unemployed)
     {
@@ -121,7 +130,7 @@ public sealed class Population
     int hungerRemainder;
     public record Changes(int Adults, int Retired, int Natural, int Born, int Applicants, int[] Chosen, int[] DeathsByAge,
                           int[] YoungHires, int[] Rehired, int Displaced, int Unemployed,int[] Openings);
-    public Changes Advance(Random rng, decimal[] profits, bool clinic, decimal expectedBirths, int[] capacity,int[]? targetJobs=null)
+    public Changes Advance(Random rng, decimal[] profits, bool clinic, decimal expectedBirths, int[] capacity)
     {
         var losses = ApplyMortality(rng, clinic);
         int adults = ChildPop[^1], retired = workingPop[^1].Total, natural = losses.Sum();
@@ -160,14 +169,7 @@ public sealed class Population
             }
         }
 
-        // 全行业共用一个当月招聘计划，同一空缺不会被多批求职者重复占用。
-        // 按实际缺员招工，单业单月最多吸纳劳动人口的 2%。
-        if(targetJobs!=null)
-        {
-            int cap=Math.Max(1,Count().Working/50);
-            for(int k=0;k<N;k++)
-                free[k]=Math.Min(free[k],Math.Clamp(targetJobs[k]-employed[k],0,cap));
-        }
+        // 招聘前的全部空岗都可录用。两批求职者依次使用同一份空岗余额。
         int[] openings=free.ToArray();
         // 新成年人与其余待业者分两批申请，未获录用者保留在原月龄。
         int waiting=waitingByAge.Skip(1).Sum();

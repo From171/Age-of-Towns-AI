@@ -11,6 +11,13 @@ public sealed class Exchange
     readonly List<(int Owner, Contract Deal)> contracts=[];
     const int N=Market.Count;
     public readonly List<Shipment> InTransit=[];
+    internal Exchange Fork()
+    {
+        var copy=new Exchange();
+        copy.contracts.AddRange(contracts);
+        copy.InTransit.AddRange(InTransit);
+        return copy;
+    }
     public Shipment[] Receive(int month)
     {
         var items=InTransit.Where(t=>t.Arrival==month).ToArray();

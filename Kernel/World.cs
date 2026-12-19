@@ -32,6 +32,13 @@ public sealed class World
     public TownMap Map=>towns[0].Map;
     public TownMap[] Others=>towns.Skip(1).Select(t=>t.Map).ToArray();
 
+    World(World source)
+    {
+        towns=source.towns.Select(t=>t.Fork()).ToArray();
+        exchange=source.exchange.Fork();
+    }
+    internal World Fork()=>new(this);
+
     public World(int seed=171)
     {
         towns=Places.Select((p,i)=>new Town(unchecked(seed+7919*i),p)).ToArray();

@@ -10,6 +10,9 @@ public sealed class Inventory(int[] initial)
     public ResourceStock ReserveStock { get; private set; } = new([600,0,0,0,0,0,0,0], 0);
     public ResourceStock WarehouseStock { get; private set; } = new(initial, 18000);
 
+    // 结算时整体替换库存，调拨和交易只修改当月柜台中的副本。
+    internal Inventory Fork()=>(Inventory)MemberwiseClone();
+
     public record Flow(int Start, int Reserve, int Trade, int Paid, int Store, int Made,
                        int Need, int Used, int Lack, int End, int Stored, int Spot, int Cover, int Input, int Construction, int Sent, int Received, int InTransit, int Freight);
     public record Budget(int Start, int Tax, int Subsidy, int Upkeep, int Relief, int Trade, int End, int Programs, int Interest, int Construction, int Freight);

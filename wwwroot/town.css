@@ -210,8 +210,7 @@ dialog .facts{grid-template-columns:1fr 1fr}
 
 .turn{gap:6px;padding:6px;position:relative;overflow:hidden;background:#132f29ed;border-radius:10px;border:1px solid #d7c189a6}
 .turn button{height:40px;box-shadow:none;font-size:14px;font-weight:600;color:#f7efda}
-#progress{position:absolute;bottom:0;left:0;height:3px;width:0;background:#f5c768}
-@keyframes passing{from{width:0}to{width:100%}}
+#progress{position:absolute;bottom:0;left:0;height:3px;width:100%;transform-origin:left;transform:scaleX(0);background:#f5c768}
 #play{min-width:92px;color:#412b13;background:linear-gradient(#f9de99,#e7b75c);border:1px solid #ffe7b0}
 #play:hover{filter:brightness(1.08)}
 .speeds button:hover{background:#34564a}

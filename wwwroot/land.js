@@ -108,14 +108,28 @@ function plotButton(t,m,building,project){
     ${tileArt(t,project)}${layer}<small>${level}</small></button>`;
 }
 function drawCity(){
-  const m=cityMap(),town=mapData.towns[cityId],stamp=cityId+'-'+landLayer;
+  const m=cityMap(),town=mapData.towns[cityId],stamp=game.seed+'-'+cityId+'-'+landLayer;
   if(shownMap!==m||boardStamp!==stamp){
     const buildings=new Map(m.buildings.map(b=>[b.plot,b])),projects=new Map(m.projects.map(p=>[p.plot,p]));
     const board=$('#district .board');
     board.style.setProperty('--side',m.side);
-    board.innerHTML=m.plots.map(t=>plotButton(t,m,buildings.get(t.id),projects.get(t.id))).join('');
+    if(boardStamp!==stamp||!shownMap||shownMap.plots.length!==m.plots.length){
+      board.innerHTML=m.plots.map(t=>plotButton(t,m,buildings.get(t.id),projects.get(t.id))).join('');
+    }else{
+      // 地形不随月份变化。只重绘新开放、施工变化和产量变化的地块。
+      const oldBuildings=new Map(shownMap.buildings.map(b=>[b.plot,b]));
+      const oldProjects=new Set(shownMap.projects.map(p=>p.plot));
+      for(const t of m.plots){
+        const old=shownMap.plots[t.id],was=oldBuildings.get(t.id),now=buildings.get(t.id);
+        if(old.kind===t.kind && old.level===t.level && old.soil===t.soil && old.ore===t.ore &&
+           old.trees===t.trees && old.water===t.water && (t.unlock<=m.peak)===(old.unlock<=shownMap.peak) &&
+           oldProjects.has(t.id)===projects.has(t.id) && was?.production===now?.production)continue;
+        board.children[t.id].outerHTML=plotButton(t,m,now,projects.get(t.id));
+      }
+    }
     const next=Math.min(...m.plots.filter(t=>t.unlock>m.peak).map(t=>t.unlock));
-    $('#cityBar').innerHTML=`<div class="cityName"><select id="citySelect" aria-label="选择建设地图">${mapData.towns.map(t=>`<option value="${t.id}" ${t.id===cityId?'selected':''}>${t.name}${t.id?' · 只读':''}</option>`).join('')}</select>
+    if(boardStamp!==stamp||shownMap?.peak!==m.peak||shownMap?.projects.length!==m.projects.length)
+      $('#cityBar').innerHTML=`<div class="cityName"><select id="citySelect" aria-label="选择建设地图">${mapData.towns.map(t=>`<option value="${t.id}" ${t.id===cityId?'selected':''}>${t.name}${t.id?' · 只读':''}</option>`).join('')}</select>
       <span title="历史峰值 ${fmt(m.peak)} 人">地块 ${town.openPlots} / ${m.plots.length}　${Number.isFinite(next)?fmt(next)+' 人扩张':'已达上限'}</span>
       <button data-view="projects">施工 ${m.projects.length}</button></div>
       ${tabs('layer',[['town','建筑'],['made','月产'],['jobs','岗位'],['soil','农田'],['ore','矿藏'],['trees','林木']],landLayer)}`;

@@ -9,16 +9,18 @@ function recipeText(i){
   if(!r)return '直接采集';
   return r.ingredients.map((n,k)=>n?n+units[k]+names[k]:'').filter(Boolean).join(' + ')+' → '+r.batch+units[i]+names[i];
 }
-const fmt=n=>(n===0?0:n).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const numberFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+const fmt=n=>numberFormat.format(n===0?0:n);
 const sign=n=>(n>0?'+':'')+fmt(n);
 const delta=n=>`<strong class="${n<0?'down':n>0?'up':'flat'}">${sign(n)}</strong>`;
 const date=n=>`第 ${Math.floor(n/12)+1} 年 · ${n%12+1} 月`;
 
-const key='town-realm-v3';
+// 存档只记录指令。规则变化可能改变同号贸易邀约，重演不兼容时需更换存档版本。
+const key='town-realm-v4';
 const blank=()=>({tax:null,acts:[],deals:[]});
 const fresh=()=>({seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1,history:[],draft:blank()});
 let game=fresh(), result, page='world', busy=false, selected=-1, toastTime;
-let playing=false,speed=1,clockId,pendingTick,previewId=0,category='全部';
+let playing=false,speed=1,clockId,pendingTick,progressMotion,previewId=0,category='全部';
 try{game=JSON.parse(localStorage.getItem(key))||game}catch{}
 const title=(i,t,s='')=>`<div class="title"><h2>${icon(i)}${t}</h2>${s}</div>`;
 function save(){
@@ -34,17 +36,41 @@ function modal(title,html){
   $('#dialog').innerHTML=`<h2>${title}</h2>${html}`;
   if(!$('dialog').open)$('dialog').showModal();
 }
+// 只有当前草稿或同一局向前一步才能复用客户端账本。撤销、换种子和首次打开取完整结果。
+function mergeDistrict(map,update){
+  const sites=new Map(update.sites.map(t=>[t.id,t]));
+  const plots=map.plots.map(t=>{
+    const site=sites.get(t.id),kind=site?.kind??-1,level=site?.level??0;
+    return t.kind===kind&&t.level===level?t:{...t,kind,level};
+  });
+  return {...map,plots,peak:update.peak,buildings:update.buildings,projects:update.projects};
+}
+function mergeMonth(base,change){
+  if(change.from!==base.ledger.length)throw Error('账本月份不匹配');
+  const years=base.years.slice();
+  if(change.year)years[Math.floor(change.year.to/12)]=change.year;
+  const maps=[base.map,...base.others].map((m,i)=>mergeDistrict(m,change.maps[i]));
+  return {...base,ledger:base.ledger.concat(change.ledger),preview:change.preview,
+    years,lifetime:change.lifetime,map:maps[0],others:maps.slice(1)};
+}
 async function request(candidate,signal){
-  const response=await fetch('/simulate',{signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(candidate)});
+  const base=result;
+  const reuse=base&&candidate.seed===game.seed&&(
+    candidate.history===game.history||
+    (candidate.history.length===game.history.length+1&&candidate.history.at(-1)===game.draft&&
+      game.history.every((order,i)=>candidate.history[i]===order)));
+  const url=reuse?'/simulate?from='+base.ledger.length:'/simulate';
+  const response=await fetch(url,{signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(candidate)});
   if(!response.ok)throw Error(await response.json().catch(()=>null)||'无法执行指令');
   const next=await response.json(), error=next.preview?.account.errors[0];
   if(error)throw Error(error);
-  return next;
+  return reuse?mergeMonth(base,next):next;
 }
 // 每次只提交一份完整指令。尚未按确认键的表单数据从不写入存档。
 async function commit(candidate,message=''){
   if(busy)return;
   busy=true;previewId++;
+  if(!result)clockControls();
   try{
     const next=await request(candidate);
     game=candidate;result=next;
@@ -54,7 +80,12 @@ async function commit(candidate,message=''){
   }catch(e){
     pause();busy=false;
     $('#issue').textContent=e.message;
-    if(!result){$('#drawer').hidden=false;$('#panels').innerHTML='<button data-action="retry">重试连接</button>';}
+    if(!result){
+      $('#drawer').hidden=false;
+      $('#heading').textContent='载入失败';
+      $('#panels').innerHTML=`<section class="card"><p>本局尚未载入。可重试载入，或重新开局。</p>
+        <button class="primary" data-action="retry">重试载入</button>　<button class="danger" data-action="reset">重新开局</button></section>`;
+    }
     toast(e.message);console.error(e);
   }finally{busy=false;clockControls()}
 }
@@ -69,28 +100,32 @@ function clockControls(){
   $('#play').setAttribute('aria-pressed',playing);
   $('#play').title=playing?'暂停时间':'自动播放，每月 '+1/speed+' 秒';
   document.querySelectorAll('[data-speed]').forEach(b=>b.classList.toggle('selected',+b.dataset.speed===speed));
-  $('#date').innerHTML=icon('calendar')+(result?.preview?date(game.history.length):'本局结束')+'<span class="dot"></span>'+(playing?speed+'× 运行中':'已暂停');
+  if(!result){
+    $('#date').textContent=busy?'正在载入':'未载入';
+    return;
+  }
+  $('#date').innerHTML=icon('calendar')+(result.preview?date(game.history.length):'本局结束')+'<span class="dot"></span>'+(playing?speed+'× 运行中':'已暂停');
 }
 function stopTimer(){
   clearTimeout(clockId);
   pendingTick?.abort();
   pendingTick=null;
-  $('#progress').style.animation='none';
+  progressMotion?.cancel();
 }
 function pause(){
   playing=false;stopTimer();clockControls();
 }
-// 服务器只做无状态推演。等待计时和推演都完成后才落盘，暂停时丢弃未到期的结果。
-function schedule(){
+// 提前计算下一月，只在到达播放时刻时提交。按目标时刻排下一帧，渲染耗时不累加到月长。
+function schedule(due=performance.now()+1000/speed){
   stopTimer();
   if(!playing)return;
   const ms=1000/speed;
-  const bar=$('#progress');
-  void bar.offsetWidth;
-  bar.style.animation=`passing ${ms}ms linear forwards`;
   const candidate={seed:game.seed,history:[...game.history,game.draft],draft:blank()};
   const controller=pendingTick=new AbortController();
-  const elapsed=new Promise(resolve=>{clockId=setTimeout(resolve,ms)});
+  const delay=Math.max(0,due-performance.now());
+  const bar=$('#progress');
+  progressMotion=bar.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:delay,fill:'forwards'});
+  const elapsed=new Promise(resolve=>{clockId=setTimeout(resolve,delay)});
   Promise.all([request(candidate,controller.signal),elapsed]).then(([next])=>{
     if(controller.signal.aborted)return;
     pendingTick=null;
@@ -102,7 +137,7 @@ function schedule(){
       if(playing)toast('第 '+next.years.length+' 年年报已送达，可在报告页查阅');
       else annualLetter(next.years.at(-1));
     }
-    if(playing)schedule();
+    if(playing)schedule(Math.max(due+ms,performance.now()+ms/2));
   }).catch(e=>{
     if(controller.signal.aborted)return;
     pause();$('#issue').textContent=e.message;toast(e.message);console.error(e);
@@ -134,12 +169,20 @@ function render(){
     b.end<0?'预计欠款 '+fmt(-b.end)+' 金，月息 1%（最高 3,000 金）。可出售物资还款。':'';
   const missed=current.contracts.filter(c=>c.filled!==c.quantity);
   if(r&&missed.length)$('#issue').textContent+=' 合同未足额发运 · '+missed.map(c=>names[c.item]+' 少 '+fmt(Math.abs(c.quantity-c.filled))+' '+units[c.item]).join('、');
-  $('#stocks').innerHTML=[9,8,0,1,2,3,4,5,6,7].map(i=>{
+  const stocks=$('#stocks'),order=[9,8,0,1,2,3,4,5,6,7];
+  if(!stocks.children.length)stocks.innerHTML=order.map(i=>
+    `<div class="stock">${art(i)}<div><div class="sub">${names[i]} <small>${units[i]}</small></div><b></b> <strong></strong></div></div>`).join('');
+  order.forEach((i,index)=>{
     const f=current.account.goods[i], now=i===9?current.before.total:i===8?current.current.gold:current.current.stock[i];
     const end=i===9?current.after.total:i===8?b.end:f.end;
     const tip=!r?'终局结余':i===8?`当前可用 ${fmt(now)} 金，货款 ${sign(b.trade)} 金，运费 ${b.freight} 金，建设 ${sign(-b.construction)} 金。整月收支 = 月末 ${fmt(end)} − 月初 ${fmt(b.start)} 金`:'当前可用 / 预计至月末的变化';
-    return `<div class="stock" title="${tip}">${art(i)}<div><div class="sub">${names[i]} <small>${units[i]}</small></div><b>${fmt(r?now:end)}</b> ${r?delta(i===8?monthlyBalance(b):end-now):''}</div></div>`;
-  }).join('');
+    const row=stocks.children[index],amount=row.querySelector('b'),change=row.querySelector('strong');
+    row.title=tip;
+    const value=fmt(r?now:end),diff=i===8?monthlyBalance(b):end-now;
+    if(amount.textContent!==value)amount.textContent=value;
+    change.textContent=r?sign(diff):'';
+    change.className=diff<0?'down':diff>0?'up':'flat';
+  });
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   const streak=ledger.length-1-ledger.findLastIndex(x=>!x.supplied);
   $('#foot').textContent=`连续供应充足 ${streak} 个月　·　镇库增减含交易和建设，物资增减为交易与开工后至月末的变化`;
@@ -197,7 +240,7 @@ function jobTable(r,live){
   `<div class="job-count"><span>岗位 <b>${fmt(r.land.jobs.reduce((a,b)=>a+b,0))}</b></span><span>空缺 <b>${r.land.jobs.reduce((a,b)=>a+b,0)-total}</b></span>
   <span>失业 <b>${c.unemployed} 人</b></span><span>分配后失业率 <b>${fmt(100*c.unemployed/Math.max(1,total+c.unemployed))}%</b></span></div>
   <div class="bar">${r.sectors.map((s,i)=>`<div style="background:${colors[i]};width:${100*s.workers/(total||1)}%" title="${jobs[i]} ${s.workers} 人"></div>`).join('')}</div>
-  <div class="scroll"><table class="industry"><thead><tr><th>职业</th><th>就业 / 岗位</th><th>录用 / 额度</th><th>择业评分</th><th>月产量</th><th>总需求</th><th>产需差</th></tr></thead>
+  <div class="scroll"><table class="industry"><thead><tr><th>职业</th><th>就业 / 岗位</th><th>录用 / 招聘前空岗</th><th>择业评分</th><th>月产量</th><th>总需求</th><th>产需差</th></tr></thead>
   <tbody>${r.sectors.map((s,i)=>`<tr><td><span class="swatch" style="background:${colors[i]}"></span>${jobs[i]}</td><td>${s.workers} / ${r.land.jobs[i]}　${delta(s.workers-p.jobs[i])}</td><td>${c.chosen[i]} / ${c.openings[i]}</td><td title="税前人均利润 ${fmt(s.baseProfit)} 金，评分综合税补、库存和需求">${fmt(s.profit)}</td><td>${fmt(s.production)}</td><td>${fmt(a.goods[i].need+a.goods[i].input)}</td><td>${delta(s.production-a.goods[i].need-a.goods[i].input)}</td></tr>`).join('')}</tbody></table></div>
   <div class="note ${g.made>=g.need?'good':''}">${art(0)}<span>${note}</span><button data-page="market">去市场 ${icon('right')}</button></div>
   <div class="hint">新成年录用 ${c.youngHires.reduce((a,b)=>a+b,0)} / ${c.adults} 人　·　再就业 ${c.rehired.reduce((a,b)=>a+b,0)} 人<button data-action="jobs">分配明细 ${icon('right')}</button></div>`;
@@ -287,8 +330,8 @@ function book(){
 function careerTable(r){
   const c=r.changes;
   return `<p>本月成年 ${c.adults} 人，退休 ${c.retired} 人，因岗位缩减失业 ${c.displaced} 人。新成年人优先，再由待业者补位。在职者不转行，因裁撤岗位而失业的人从下月起求职。分配后仍有 ${c.unemployed} 人待业。</p>
-  <div class="scroll"><table><thead><tr><th>职业</th><th>产值 − 成本</th><th>择业评分</th><th>本月额度</th><th>新成年 / 补位</th><th>开工 / 就业 / 岗位</th><th>月末</th><th>实现利润</th><th>税收 / 补贴</th></tr></thead><tbody>${r.sectors.map((s,i)=>`<tr><td>${jobs[i]}</td><td>${s.price}×${fmt(s.output)} − ${fmt(s.cost)}</td><td>${fmt(s.profit)}</td><td>${c.openings[i]}</td><td>${c.youngHires[i]} / ${c.rehired[i]}</td><td>${s.onDuty} / ${s.workers} / ${r.land.jobs[i]}</td><td>${r.after.jobs[i]}</td><td>${fmt(s.taxable)}</td><td>${fmt(s.tax)} / ${fmt(s.subsidy)}</td></tr>`).join('')}</tbody></table></div>
-  <p>择业评分根据人均利润、税补和库存计算。可用库存达到约 2.5 个月需求后，吸引力降为零。招聘额度根据本地月耗、近月出口、库存、在途、人均产量和空岗计算，每行业每月最多吸纳劳动人口的 2%（至少可招 1 人）。新成年人和失业者共用当月额度，未用完的名额不会从其他行业调人。</p>`;
+  <div class="scroll"><table><thead><tr><th>职业</th><th>产值 − 成本</th><th>择业评分</th><th>招聘前空岗</th><th>新成年 / 补位</th><th>开工 / 就业 / 岗位</th><th>月末</th><th>实现利润</th><th>税收 / 补贴</th></tr></thead><tbody>${r.sectors.map((s,i)=>`<tr><td>${jobs[i]}</td><td>${s.price}×${fmt(s.output)} − ${fmt(s.cost)}</td><td>${fmt(s.profit)}</td><td>${c.openings[i]}</td><td>${c.youngHires[i]} / ${c.rehired[i]}</td><td>${s.onDuty} / ${s.workers} / ${r.land.jobs[i]}</td><td>${r.after.jobs[i]}</td><td>${fmt(s.taxable)}</td><td>${fmt(s.tax)} / ${fmt(s.subsidy)}</td></tr>`).join('')}</tbody></table></div>
+  <p>择业评分根据人均利润、税补和库存计算。可用库存达到约 2.5 个月需求后，吸引力降为零。所有空岗当月都可招聘。评分影响择业顺序，剩余空岗的评分都为零时，求职者在这些行业间均分，直到岗位或求职者用尽。</p>`;
 }
 
 document.addEventListener('input',e=>{
@@ -299,6 +342,8 @@ document.addEventListener('input',e=>{
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button');if(!btn)return;
   const d=btn.dataset,r=result?.preview||result?.ledger.at(-1);
+  if(!result&&!['retry','reset','confirm','close','settings'].includes(d.action))return;
+  if(d.action==='settings'&&!result){modal('存档管理','<p>本局尚未载入。</p><button class="danger" data-action="reset">重新开局</button>');return}
   if(d.action==='play'){togglePlay();return}
   if(d.speed){
     speed=+d.speed;
@@ -345,7 +390,7 @@ document.addEventListener('click',e=>{
     <h3>征税和幸福度</h3><p>政策页可以试算税率。施行后本月生效，3 个月后可再调。法案过了锁定期仍生效，直到废止。高税、短缺、欠债和住房压力降低幸福度。幸福度每增加 2 点，工作效率增加 1 个百分点。</p>
     <h3>人口和出生</h3><p>16 岁成年，60 岁退休，每月按月初年龄和对应的月死亡概率抽取自然死亡，120 岁必死。预期出生数 = 0.004 × 人口 ×（1 − 人口 / 承载力）× 适龄人口比例修正 × 幸福度 / 70 × 法案修正。18–44 岁人口占比以 40.5% 为基准，修正上限 1.25。人口达到上限时停止出生，小数累计。</p>
     <h3>交易与生产</h3><p>交易需点击确认，合同签约月算第一期，价格锁定。先分配工具、采集原料，再制具、织衣、铸器。每 40 人每月需粮 40 千克、木材 5 份、工具 1 件、衣物 4 件、煤炭 6 份、器皿 3 件，按物资向上取整。矿石和亚麻只投入加工或建设。每累计短缺 ${result.kgPerHungerDeath} 千克粮食额外死亡 1 人。这是游戏平衡参数，默认每人每月需粮 1 千克，全镇断粮一月约额外死亡 5%。工具耗尽可从市场补货。</p>
-    <p>空岗按择业评分的平方吸引新成年人，再由失业者补位。在职者不允许转职，缺料停工仍保留职业。岗位被撤销后，从下月开始以失业者身份重新求职。月初失业率每 1 个百分点扣 1 点幸福度，四舍五入。每人公共开支 2 金，月初镇库超过 60,000 金的部分另收 1% 管理费，每缺 1 单位非粮消费品应急支出 10 金，欠款月息 1%（最高 3,000 金）。</p>`);break;
+    <p>全部空岗优先录用新成年人，再由失业者补位。择业权重为评分的平方。在职者不允许转职，缺料停工仍保留职业。岗位被撤销后，从下月开始以失业者身份重新求职。月初失业率每 1 个百分点扣 1 点幸福度，四舍五入。每人公共开支 2 金，月初镇库超过 60,000 金的部分另收 1% 管理费，每缺 1 单位非粮消费品应急支出 10 金，欠款月息 1%（最高 3,000 金）。</p>`);break;
   }
 });
 commit(game);

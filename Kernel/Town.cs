@@ -8,21 +8,31 @@ public record Report(int Month, Orders Orders, Population.Census Before, Populat
     public bool Supplied => Account.Goods.All(f => f.Lack == 0);
 }
 
-// 一次请求独立重演整段政策历史。预览只在本次实例上结算，刷新不改变进度。
+// 玩家和 AI 共用城镇结算规则。预演在请求独有的世界副本上结算，刷新不改变进度。
 public sealed class Town(int seed, Place place)
 {
-    readonly Council council = new();
+    Council council = new();
     public int[] Ages => population.Ages();
-    readonly Population population = new();
-    readonly Land land = new(seed,place.Side);
+    Population population = new();
+    Land land = new(seed,place.Side);
     Market.Sector[]? previous;
     Government? government;
     public TownMap Map=>land.Snapshot(previous??throw new InvalidOperationException());
-    readonly Inventory inventory = new(place.Initial);
+    Inventory inventory = new(place.Initial);
     int[] prices = new int[Market.Count];
     int shortagePenalty;
-    readonly decimal[] exports=new decimal[Market.Count];
     public const int Limit = 360;
+
+    // 月初快照。报价、上月行业和政令在新月份整组替换，其余可变状态独立复制。
+    internal Town Fork()
+    {
+        var copy=(Town)MemberwiseClone();
+        copy.council=council.Fork();
+        copy.population=population.Fork();
+        copy.land=land.Fork();
+        copy.inventory=inventory.Fork();
+        return copy;
+    }
 
     public record Opening(Orders Orders, Government Council, Population.Census Before, LandReport Land,
                           Welfare Well, Market.Sector[] Sectors, Exchange.Counter Counter);
@@ -64,20 +74,8 @@ public sealed class Town(int seed, Place place)
         this.government=government;
         previous=sectors;
         var rng = new Random(unchecked(seed + 1000003 * month));
-        // 按四个月摊平补库缺口，订单以平滑后的实际出口计入。
-        int[] targetJobs=new int[Market.Count];
-        for(int i=0;i<Market.Count;i++)
-        {
-            exports[i]=(2*exports[i]+market.Sent[i])/3;
-            decimal output=sectors[i].Output;
-            if(output<=0)continue;
-            int need=start.Counter.Monthly[i];
-            int balance=2*need-market.Stock[i]-market.Transit[i];
-            decimal planned=Math.Max(0,need*1.15m+exports[i]+balance/4m);
-            targetJobs[i]=(int)Math.Ceiling(planned/output);
-        }
         var changes = population.Advance(rng,sectors.Select(s=>s.Profit).ToArray(),
-                                         government.Active(5),well.ExpectedBirths,district.Jobs,targetJobs);
+                                         government.Active(5),well.ExpectedBirths,district.Jobs);
         var current = population.Count();
         var inputs = Market.Produce(sectors,current.Jobs,market.Stock,start.Counter.Monthly,well);
         var account = inventory.Close(current.Total,sectors,inputs,market,government,district);
@@ -94,21 +92,33 @@ public record Simulation(Orders[] History, Orders Draft, int Seed = 171)
 {
     public record Result(List<Report> Ledger, Report? Preview, int[] InitialAges, double[] MortalityRates,
                          ProgramRule[] Rules, Summary[] Years, Summary? Lifetime, TownMap Map, int KgPerHungerDeath, TownMap[] Others,Transport.Network Network,Dictionary<int,Market.Recipe> Recipes,decimal[] UnitOutput,int[] BasePrice);
-    public Result Replay()
+    internal void Validate()
     {
         if (History == null || Draft == null || History.Length > Town.Limit)
             throw new ArgumentException("存档无效或已超出 30 年。");
+    }
+
+    internal static Report Settle(World town,int month,Orders order)
+    {
+        if(order is null)throw new ArgumentException("缺少月度指令。");
+        var row=town.RunMonth(month,order);
+        if(row.Account.Errors.Count>0 || row.Before.Total==0)
+            throw new ArgumentException($"第 {month+1} 月的结算无效。");
+        return row;
+    }
+
+    public Result Replay()
+    {
+        Validate();
         World town = new(Seed);
         int[] initial = town.Ages;
         List<Report> ledger = [];
-        foreach (var order in History)
-        {
-            if (order is null) throw new ArgumentException("缺少月度指令。");
-            var row = town.RunMonth(ledger.Count, order);
-            if (row.Account.Errors.Count > 0 || row.Before.Total == 0)
-                throw new ArgumentException($"第 {ledger.Count + 1} 月的结算无效。");
-            ledger.Add(row);
-        }
+        foreach(var order in History)ledger.Add(Settle(town,ledger.Count,order));
+        return Snapshot(town,initial,ledger);
+    }
+
+    internal Result Snapshot(World town,int[] initial,List<Report> ledger)
+    {
         bool ended = ledger.Count == Town.Limit || ledger.LastOrDefault()?.After.Total == 0;
         var years = ledger.GroupBy(r => r.Month/12).Select(g => Summary.Of(g.ToArray())).ToArray();
         return new(ledger, ended ? null : town.RunMonth(ledger.Count, Draft), initial, Mortality.Monthly,

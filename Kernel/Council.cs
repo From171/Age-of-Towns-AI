@@ -28,8 +28,10 @@ public sealed class Council
         new("集市庆典","民生",2,800,10,"定期举行庆典，改善居民心情"),
         new("联合采伐令","生产",4,850,-5,"采矿和伐木人均产量提高 15%")
     ];
-    readonly Dictionary<int,Law> laws = [];
+    Dictionary<int,Law> laws = [];
     int tax = 15, taxUnlock;
+
+    internal Council Fork()=>new(){tax=tax,taxUnlock=taxUnlock,laws=new(laws)};
 
     public Government Decide(int month, Orders order)
     {

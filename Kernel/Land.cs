@@ -35,6 +35,15 @@ public sealed class Land
     readonly List<Project> projects=[];
     int peak;
 
+    Land(Land source)
+    {
+        Side=source.Side;
+        peak=source.peak;
+        plots=source.plots.ToArray();
+        projects.AddRange(source.projects);
+    }
+    internal Land Fork()=>new(this);
+
     public Land(int seed,int side=HomeSide)
     {
         Side=side;
