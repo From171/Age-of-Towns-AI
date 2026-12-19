@@ -1,0 +1,115 @@
+/* 主地图的地块视图。仅放大和移动棋盘，工具栏保持屏幕尺寸。 */
+#district{position:absolute;inset:0;overflow:clip;background:#1c382ca8;backdrop-filter:blur(4px)}
+#district .board{position:absolute;top:0;left:0;gap:1px;border:2px solid #c9be85;border-radius:3px;box-shadow:0 0 0 5px #263e2c,0 10px 40px #0c211a88;will-change:transform;background:#526538}
+#district .plot{cursor:pointer;border-radius:0;overflow:hidden}
+#district .plot:before{content:'';position:absolute;inset:0;box-shadow:inset 0 0 10px #624f1c2e}
+#district .plot.closed:before{background:#102d25a8}
+#district .plot.closed:hover:before{background:#142d2873}
+#district .plot.settled{background:linear-gradient(145deg,#f5d79a,#ccad64);box-shadow:inset 0 0 0 2px #f8ebc75e}
+#district .plot[aria-pressed=true]:after{border-color:#fff7a4;box-shadow:inset 0 0 0 2px #ae6729,0 0 5px #fff9b8}
+#district .plot svg{filter:drop-shadow(1px 3px 1px #4d4a2930)}
+#district .board.mini small{display:none}
+#district .mini .land-value{font-size:10px;padding:0 1px}
+.city .compass,.city .routeInfo{display:none}
+#cityBar{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:var(--hud);border:1px solid var(--rim);border-radius:11px;box-shadow:var(--lift);color:var(--cream);padding:10px 14px;display:flex;gap:16px;align-items:center;white-space:nowrap}
+.cityName{display:flex;gap:10px;align-items:center;font-size:13px}
+.cityName select{border:1px solid #bea36788;color:#ffe8ac;background:#1d3930;padding:7px}
+.cityName button{color:#e5c883;text-decoration:underline;text-underline-offset:4px}
+#cityBar .tabs{margin:0;gap:2px;flex-wrap:nowrap}
+#cityBar .tabs button{background:transparent;border:none;color:#ece6d3;padding:7px 11px;font-size:13px}
+#cityBar .tabs .chosen{background:#ebcb88;color:#2a3526}
+.city:not([data-page="world"]) #cityBar{left:calc((100% - var(--pane) + 56px)/2);flex-direction:column;gap:4px}
+#world.city:not([data-page="world"]) .zoom{display:flex;bottom:92px;right:calc(var(--pane) + 26px)}
+#world.city:not([data-page="world"]) .zoom button{height:32px}
+#world.city:not([data-page="world"]) .zoom button:first-child{display:none}
+#pending{position:absolute;top:2px;right:2px;border-radius:14px;background:#a33f23;color:white;min-width:19px;line-height:18px;border:1px solid #ffdf96;font-size:11px;font-weight:700}
+#routes .hit{stroke:transparent;stroke-width:17;pointer-events:stroke;cursor:pointer}
+#routes g:is(:hover,:focus-visible) .road{stroke:#6b3e10;stroke-width:8}
+#routes g:is(:hover,:focus-visible) .flow{stroke:#ffdb6e;stroke-width:4}
+#routes g:focus-visible{outline:none}
+#panels>.tabs{gap:6px}
+#panels>.tabs button{flex:1;padding-inline:6px}
+#panels .filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.filters select{min-width:0;max-width:100%;flex:auto;font-size:13px}
+.volumes{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0;font-size:13px}
+.volumes .art,.request .art{width:24px;height:24px;margin-right:6px}
+.pact small{flex-basis:100%;padding-left:34px}
+.request{padding:14px 12px;border:1px solid #dfdbc9;background:#f6f4e9;margin-top:10px;border-radius:8px}
+.request h3{display:flex;align-items:center;font-size:16px}
+.request h3 small{margin-left:auto;color:#7e612d;font-size:12px}
+.request p{margin:9px 0}
+.answer{display:flex;gap:15px}
+#panels .answer .primary{padding:7px 12px}
+@media(max-width:1280px){
+ .layerBar button{padding-inline:7px}
+ .layerBar button .icon{display:none}
+}
+@media(max-width:1080px){
+ .layerBar button{font-size:12px;padding-inline:5px}
+ #world .layerBar{gap:2px}
+ #cityBar{flex-direction:column;gap:2px;padding:8px 10px;top:8px}
+ .city:not([data-page="world"]) #cityBar{left:calc((100% - var(--pane))/2)}
+ #cityBar .tabs button{padding:6px 8px}
+ #world.city:not([data-page="world"]) .zoom{display:none}
+}
+@media(min-width:761px) and (max-width:840px){
+ #world .layerBar{bottom:78px}
+ #world .routeInfo{left:auto;right:76px;bottom:88px}
+ #world .turn{left:50%}
+}
+@media(max-width:760px){
+ #world #cityBar{top:62px;left:50%;max-width:98vw;gap:3px}
+ #cityBar .cityName{font-size:12px;gap:6px}
+ .cityName select{padding:4px}
+ #cityBar .tabs button{padding:4px 9px}
+ .layerBar button{padding-inline:4px}
+ #world.city[data-page="land"] #drawer{height:42%}
+ #world.city #issue:not(:empty){top:147px}
+ #world.city .zoom output{min-width:0}
+ #world .layerBar button .icon{display:none}
+ #world:not([data-page=world]) .layerBar{display:none}
+ #panels>.tabs button{padding-inline:4px;font-size:12px}
+}
+@media(max-width:405px){
+ #world .zoom button{width:26px}
+ #world .zoom output{font-size:10px}
+ #world .layerBar button{font-size:11px}
+ #cityBar .tabs button{padding:4px 7px}
+ #cityBar .cityName{font-size:11px}
+}
+
+#stocks{grid-template-columns:repeat(10,minmax(0,1fr))}
+#stocks .stock{gap:5px;min-width:0;padding:0 3px;justify-content:center}
+#stocks .art{width:26px;flex:none}
+#stocks .stock b{font-size:15px}
+#stocks strong{display:block;line-height:1.2}
+#stocks .sub{letter-spacing:0}
+#routes .km{pointer-events:all;cursor:pointer}
+#routes .km rect{fill:#523c28;stroke:#eec986}
+#routes .km text{fill:#ffefc3;font:600 11px system-ui;text-anchor:middle}
+#routes .waterway .km rect{fill:#164c5c;stroke:#afe4dc}
+#routes .waterway .flow{stroke:#caffff}
+#routes .unused{opacity:.65}
+#routes .unused .flow{stroke-width:1}
+#routes .own.flow{stroke:#ffbb34}
+#routes g:is(:hover,:focus-visible) .km rect{stroke-width:2.5;stroke:white}
+#panels .pact button{font-weight:bold;color:#235843;text-decoration:underline;text-underline-offset:3px}
+#panels .pact small{font-size:12px}
+#panels>.tabs button{white-space:nowrap;flex:auto}
+@media(max-width:1450px){
+ #save{display:none}
+ #stocks .art{width:22px}
+ header .wrap{gap:10px}
+}
+@media(max-width:1150px){
+ #stocks .art{display:none}
+ #stocks .stock b{font-size:13px}
+ #stocks .stock{white-space:nowrap}
+ #stocks strong{display:none}
+}
+@media(max-width:760px){
+ #stocks{display:flex;overflow-x:auto;scrollbar-width:thin}
+ #stocks .stock{flex:1 0 49px}
+ #stocks .stock .sub{display:block;font-size:11px;text-align:center}
+ #stocks .stock b{font-size:12px}
+}

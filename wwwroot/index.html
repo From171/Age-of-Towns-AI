@@ -3,31 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>群镇纪元 · 河谷镇</title>
+<title>群镇纪元 · 七镇河谷</title>
 <link rel="stylesheet" href="town.css">
 <script defer src="icons.js"></script>
+<script defer src="controls.js"></script>
+<script defer src="records.js"></script>
+<link rel="stylesheet" href="land.css">
+<script defer src="land.js"></script>
+<link rel="stylesheet" href="world.css">
+<link rel="stylesheet" href="district.css">
+<script defer src="atlas.js"></script>
+<script defer src="world.js"></script>
+<script defer src="trade.js"></script>
 <script defer src="town.js"></script>
 </head>
 <body>
 <header><div class="wrap row">
 <div class="brand"><svg viewBox="0 0 48 52" width="40" height="44" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6Q15 8 24 2Q33 8 42 6V26Q41 41 24 49Q7 41 6 26Z"/><path fill="currentColor" stroke="none" d="M12 31V17h5v4h4v-8h-3l6-7 6 7h-3v8h4v-4h5v14H26v-5a2 2 0 0 0-4 0v5Z"/><path d="M13 35q5-3 11 0t11 0m-18 4q4-2 7 0t7 0"/></svg>群镇纪元</div>
-<nav class="row">
-<button data-page="home" class="active"><i data-i="town"></i>城镇总览</button>
-<button data-page="market"><i data-i="scale"></i>市场与仓储</button>
-<button data-page="book"><i data-i="book"></i>月度账本</button>
-</nav>
+<div id="stocks"></div>
 <div class="tools row"><span id="save"></span><button data-action="help" title="玩法指南" aria-label="玩法指南"><i data-i="help"></i></button><button data-action="settings" title="存档管理" aria-label="存档管理"><i data-i="gear"></i></button></div>
 </div></header>
-<section class="valley">
-<div class="wrap row">
-<div><div class="over"><b></b>城 镇 管 理<b></b></div><h1>河谷镇</h1><div id="date"></div></div>
-<div class="turn row"><button data-action="undo" id="undo" title="撤回上月" aria-label="撤回上月" disabled><i data-i="undo"></i></button><button id="next" data-action="advance" disabled>推进一月<i data-i="next"></i></button></div>
-</div></section>
-<main class="wrap">
-<div id="stocks"></div>
+<main id="world">
+<div id="map" tabindex="0" aria-label="七镇河谷地图，拖动平移，滚轮缩放，点击城镇进入">
+  <div id="terrain"><canvas id="atlas" aria-hidden="true"></canvas></div>
+  <svg id="routes" aria-label="本月商路"></svg><div id="markers"></div>
+  <div id="district" hidden><div class="board"></div></div>
+</div>
+<section id="cityBar" hidden></section>
+<div class="compass" aria-hidden="true">
+ <svg viewBox="-50 -55 100 105" fill="none" stroke="currentColor">
+ <circle r="33"/><circle r="29" stroke-dasharray="1 3"/>
+ <path fill="#dec695" d="M-35 0 -6 -5 0 -40 6 -5 35 0 6 5 0 39 -6 5Z"/>
+ <path fill="#213e32" d="M0 0V-40L6 -5ZM0 0H35L6 5ZM0 0V39L-6 5ZM0 0H-35L-6 -5Z"/>
+ <circle r="4" fill="#ebcf82"/><text x="0" y="-43" text-anchor="middle" fill="currentColor" stroke="none" font-family="Georgia" font-size="14">N</text>
+ </svg>
+</div>
+<nav class="row">
+<button data-page="home" class="active"><i data-i="town"></i>本镇</button>
+<button data-page="land"><i data-i="map"></i>建设</button>
+<button data-page="policy"><i data-i="policy"></i>政策</button>
+<button data-page="people"><i data-i="people"></i>人口</button>
+<button aria-label="贸易" data-page="market"><i data-i="scale"></i>贸易<span id="pending" hidden></span></button>
+<button data-page="book"><i data-i="book"></i>账本</button>
+</nav>
+<div class="layerBar row">
+  <button data-view="realm" class="active"><i data-i="map"></i>世界地图</button>
+  <button data-view="city"><i data-i="town"></i>建设地图</button>
+  <button data-view="routes"><i data-i="route"></i>商路 <span id="count"></span></button>
+</div>
+<button class="routeInfo" data-trades="all" hidden>陆路 · 水路　｜　成交明细 <i data-i="right"></i></button>
+<div class="zoom">
+  <button data-view="reset" title="全图" aria-label="全图"><i data-i="fit"></i></button>
+  <button data-view="in" title="放大" aria-label="放大">+</button>
+  <output id="zoomLevel">100%</output>
+  <button data-view="out" title="缩小" aria-label="缩小">−</button>
+</div>
 <div id="issue" role="alert"></div>
-<div id="panels"><p>正在打开城镇账册…</p></div>
-<footer><span>群镇纪元　/　河谷镇</span><span id="foot"></span></footer>
+<aside id="drawer" hidden>
+  <div class="heading"><span id="heading"></span><button data-view="hide" aria-label="关闭浮窗">×</button></div>
+  <div id="scrollPane"><div id="panels"></div><footer id="foot"></footer></div>
+</aside>
+<div class="turn row"><div id="date"></div>
+<button id="play" data-action="play" disabled>▶ 播放</button>
+<button id="step" data-action="step" title="结算本月" aria-label="结算本月"><i data-i="next"></i></button>
+<div class="speeds" aria-label="播放倍率"><button data-speed="1" class="selected">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button><button data-speed="8">8×</button></div>
+<div id="progress"></div></div>
 </main>
 <dialog><div id="dialog"></div><button class="close" data-action="close" aria-label="关闭">×</button></dialog>
 <div id="notice" role="status"></div>

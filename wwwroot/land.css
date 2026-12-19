@@ -1,0 +1,42 @@
+.atlas{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(340px,1fr);gap:18px;align-items:start}
+.atlas aside{display:grid;gap:14px}
+.land-summary,.work,.terrain,.terrain span{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.land-summary b{font-size:16px}
+.land-summary small{flex-basis:100%}
+.land-summary span,.work span{color:var(--muted);font-size:13px}
+.land-summary button{color:var(--green);font-weight:650}
+.board{display:grid;aspect-ratio:1;grid-template-rows:repeat(var(--side),minmax(0,1fr));grid-template-columns:repeat(var(--side),minmax(0,1fr));gap:2px;background:#54694d;border:4px solid #54694d;border-radius:9px;overflow:hidden}
+.plot{display:block;position:relative;height:100%;min-height:0;width:100%;background:linear-gradient(135deg,#e8d99c,#c6b879);isolation:isolate}
+.plot.soil2{background:linear-gradient(135deg,#d3dc96,#9eb971)}
+.plot.soil3{background:linear-gradient(135deg,#bcd786,#81ae60)}
+.plot small:empty{display:none}
+.plot svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.plot.closed:before{content:"";z-index:1;position:absolute;inset:0;background:#203c32a3}
+.plot:hover{filter:brightness(1.12)}
+.plot[aria-pressed=true]:after,.plot:focus-visible:after{content:"";z-index:3;position:absolute;inset:1px;border:3px solid #fff0a3;box-shadow:inset 0 0 0 2px #ae6729,0 0 0 1px #65411e}
+.plot small:not(:empty),.land-value{position:absolute;z-index:2;bottom:5px;right:5px;background:#183c32e6;color:#fff8d8;font-size:12px;padding:0 5px;border-radius:4px}
+.plot.closed small{font-size:10px;background:none;opacity:.75}
+.plot.building small{background:#994629}
+.land-value{inset:auto;top:50%;left:50%;transform:translate(-50%,-50%);font-size:15px;padding:2px 6px}
+.terrain{margin-top:12px;padding:11px 12px;background:#f3f1e5;border-radius:6px}
+.terrain span{font-size:13px;color:#687361;gap:5px}
+.terrain b{color:var(--green)}
+.plans{display:grid;gap:7px;margin-top:13px}
+.plan{border:1px solid #bccab4;display:grid;grid-template-columns:1fr auto;border-radius:7px;padding:9px 13px;text-align:left;gap:2px 8px;background:#f6f8ed;white-space:normal}
+.plan :nth-child(2n){text-align:right}
+.plan strong{color:#316951;font-size:13px}
+.plan small{color:var(--muted);font-size:12px}
+.plan:enabled:hover{border-color:#3e715a;background:#e5efd8}
+.plan.demolish,.plan.demolish strong{color:var(--rust);background:#fcf1e7}
+.work{width:100%;margin:13px 0;text-align:left;gap:4px}
+.work progress{width:100%;height:8px;accent-color:var(--green)}
+.work-note{margin-top:14px;padding:13px;background:#fbefd9;border-radius:6px}
+.work-note p,.map-card p{margin-bottom:0}
+.inspector .title h2{font-size:21px}
+.job-count{font-size:13px;color:var(--muted);margin:12px 0;display:flex;gap:15px;flex-wrap:wrap}
+.job-count b{color:var(--ink)}
+@media(max-width:1320px){nav{margin-left:16px;gap:3px}nav button{padding:0 10px;gap:5px}}
+@media(max-width:1100px){nav button{font-size:14px;padding:0 6px}.tools{gap:10px}#save{display:none}}
+@media(max-width:960px){nav button .icon{display:none}.atlas{grid-template-columns:1fr 1fr;gap:10px}.terrain span{flex:1 0 40%}.map-card .tabs{gap:3px}.map-card .tabs button{padding:5px 7px}}
+@media(max-width:780px){nav{margin:0;gap:1px}nav button{letter-spacing:0;padding:0 3px;font-size:13px}.atlas{grid-template-columns:1fr}.plot small:not(:empty){font-size:10px;bottom:2px;right:2px}.land-value{font-size:12px}.land-summary{gap:8px}.plan{padding:8px}.land-summary b{font-size:14px}}
+@media(max-width:430px){nav button{font-size:12px;padding:0 1px}.job-count{gap:8px}.board{gap:1px}.plot.closed small{padding:0}.map-card .tabs button{font-size:12px}}

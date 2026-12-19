@@ -7,74 +7,287 @@ static class Checks
     {
         if (!condition) throw new Exception(message);
     }
-    public static void Run()
+    static void Rejected(Action attempt)
     {
-        var baseline = Orders.Default;
-        var farm = Orders.Default;
-        farm.Policy.Subsidy[0] = 40;
-        var first = new Town().RunMonth(0, baseline);
-        var aided = new Town().RunMonth(0, farm);
-        var release = Orders.Default;
-        release.Store[0] = -600;
-        var free = new Town().RunMonth(0, release);
-        Verify(free.After.Jobs.SequenceEqual(first.After.Jobs), "库存不得影响职业");
-        Verify(aided.After.Jobs[0] > first.After.Jobs[0], "补贴必须吸引农民");
-        Verify(first.Before.Total == 1200 && first.After.Jobs[0] == 184 &&
-               first.Account.Goods[0].End == 2304 && first.Account.Money.End == 20965, "首月默认值");
-        Verify(aided.After.Jobs[0] == 229 && aided.Account.Goods[0].End == 2574 &&
-               aided.Account.Money.End == 17254, "首月农业补贴 40%");
-
-        var bad = Orders.Default;
-        bad.Trade[0] = -2401;
-        bad.Store[1] = -1;
-        bad.Trade[3] = 100000;
-        Verify(new Town().RunMonth(0,bad).Account.Errors.Count == 3, "超卖、超提、透支");
-        var trade = Orders.Default;
-        trade.Trade[0] = 100;
-        trade.Trade[1] = -100;
-        trade.Store[2] = 120;
-        var history = new Simulation([trade, release, farm], baseline);
-        var replay = history.Replay();
-        Verify(JsonSerializer.Serialize(replay) == JsonSerializer.Serialize(history.Replay()), "复现失败");
-        Verify(replay.Ledger[0].Account.Money.Trade == 1100, "买卖差价");
-        Verify(replay.Ledger[1].Account.Goods[2].Reserve == 120, "储备跨月");
-
-        CheckYears(baseline, 247, 0);
-        var supported = Orders.Default with { Policy = new TownPolicy(30, [30, 0, 0, 0]) };
-        CheckYears(supported, 360, 1834);
-        Console.WriteLine("PASS");
+        try { attempt(); }
+        catch (ArgumentException) { return; }
+        throw new Exception("应拒绝这条指令");
     }
 
-    static void CheckYears(Orders orders, int expectedMonths, int expectedPopulation)
+    static Orders Act(params int[] ids) => Orders.Default with { Acts=ids };
+    static Orders Trade(params Deal[] deals) => Orders.Default with { Deals=deals };
+    static Report First(Orders o)=>new World().RunMonth(0,o);
+    // 原中心 7 × 7 的相对位置，扩图后仍检查同样的产业布局。
+    static int Tile(int id)=>(Land.HomeSide/2+id/7-3)*Land.HomeSide+Land.HomeSide/2+id%7-3;
+    static Orders Build(int plot,int kind)=>Orders.Default with {Builds=[new(Tile(plot),kind)]};
+    static void CheckLandAndJobs()
     {
-        var town = new Town();
-        int lost = 0, checkedMonths = 0, firstLack = 0;
-        for (int month = 0; month < Town.Limit; month++)
+        var normal=Orders.Default;
+        var start=Build(16,0);
+        var map=new Land(1);
+        Verify(map.Begin(0,1200,[]).Size==49 && map.Begin(1,1210,[]).Size==50 &&
+               map.Begin(2,900,[]).Size==50 && map.Begin(3,5000,[]).Size==441,"土地扩张和上限");
+        Rejected(()=>First(Orders.Default with {Builds=[new(0,0)]}));
+        Rejected(()=>First(Build(16,1)));
+        Rejected(()=>First(Build(24,-1)));
+        Rejected(()=>new Simulation([start],start).Replay());
+        Rejected(()=>First(start with { Deals=[new(2,540,0)] }));
+        var result=new Simulation([start,normal],normal).Replay();
+        TownMap[] maps=[result.Map,..result.Others];
+        Verify(maps.Select(m=>m.Side).Distinct().Count()==7 && maps.All(m=>m.Plots.Length==m.Side*m.Side),"七镇地界");
+        foreach(var town in result.Preview!.World.Towns)
         {
-            var r = town.RunMonth(month,orders);
-            var b = r.Account.Money;
-            Verify(r.Account.Errors.Count == 0, $"月 {month+1} 透支");
-            Verify(r.Before.Total + r.Changes.Born - r.Changes.Natural - r.HungerDeaths == r.After.Total, "人口");
-            Verify(r.Changes.Chosen.Sum() == r.Changes.Applicants, "就业");
-            Verify(b.Start + b.Tax - b.Subsidy - b.Upkeep - b.Relief + b.Trade == b.End,"财政");
-            for (int i = 0; i < 4; i++)
+            var mapView=maps[town.Id];
+            for(int k=0;k<Market.Count;k++)
             {
-                int basis = new[]{10,25,25,50}[i];
-                Verify(Math.Abs(r.Sectors[i].Price - basis) <= basis / 5,"价格");
-                var g = r.Account.Goods[i];
-                Verify(g.Start + g.Reserve + g.Made + g.Trade == g.End + g.Stored + g.Used &&
-                       g.Need == g.Used + g.Lack && g.End >= 0 && g.Stored >= 0,"物资");
+                var facilities=mapView.Buildings.Where(f=>mapView.Plots[f.Plot].Kind==k);
+                Verify(facilities.Sum(f=>f.Production)==town.Output[k] &&
+                    facilities.All(f=>f.OnDuty<=f.Workers && f.Workers<=f.Jobs),"地块实产与开工");
+                if(town.Id==0)Verify(facilities.Sum(f=>f.Workers)==result.Preview.Sectors[k].Workers &&
+                    facilities.Sum(f=>f.Jobs)==result.Preview.Land.Jobs[k],"本镇岗位合计");
             }
-            lost += r.HungerDeaths;
-            checkedMonths++;
-            if (firstLack == 0 && r.Account.Goods[0].Lack > 0) firstLack = month + 1;
-            if (r.After.Total == 0) break;
         }
-        if (expectedPopulation == 0) Verify(firstLack == 6 && lost > 0, "应覆盖第六月饥荒");
-        Verify(checkedMonths == expectedMonths, "终局月份");
-        var simulation = new Simulation(Enumerable.Repeat(orders, checkedMonths).ToArray(), orders);
-        var final = simulation.Replay();
-        Verify(final.Preview == null && final.Ledger[^1].After.Total == expectedPopulation, "终局人口");
-        Console.WriteLine($"{checkedMonths} months, famine deaths {lost}, final population {expectedPopulation}");
+        var a=result.Ledger[0]; var c=result.Preview!;
+        Verify(a.Current.Gold==17400 && a.Current.Stock[2]==510 && a.Account.Goods[2].Trade==0 &&
+               a.Account.Money.Trade==0 && result.Lifetime!.Money.Construction==600 &&
+               result.Lifetime.Goods[2].Construction==30,"建设扣费与交易分账");
+        Verify(a.Land.Jobs[0]==200 && result.Ledger[1].Land.Jobs[0]==200 && c.Land.Jobs[0]==250 &&
+               c.Land.Productivity[0]==124 && c.Land.Finished.Length==1 && c.Changes.Chosen[0]<=c.Changes.Openings[0],"完工月岗位和临水肥力");
+        var mine=new Simulation([Build(18,1),normal,normal],normal).Replay().Preview!;
+        Verify(mine.Land.Productivity[1]==122 && mine.Land.Jobs[1]==100,"富矿开采");
+        var house=new Simulation([Build(27,8),normal],normal).Replay().Preview!;
+        Verify(house.Well.Capacity==2600,"住宅影响承载力");
+        var upgrade=new Simulation([Build(23,0),normal,normal,normal],normal).Replay().Preview!;
+        Verify(upgrade.Land.Jobs[0]==250 && upgrade.Land.Productivity[0]==110,"升级");
+        var closed=new Simulation([normal with {Builds=[new(Tile(31),-1),new(Tile(38),-1)]},normal],normal).Replay();
+        var loss=closed.Ledger[1];
+        Verify(loss.Land.Jobs[3]==0 && loss.Sectors[3].Production==0 && loss.Changes.Displaced>0 &&
+               loss.After.Unemployed>100 && closed.Preview!.Well.JobPenalty>12,"拆除、失业及次月幸福度");
+        var hiring=new Population();
+        var hiresCap=hiring.Advance(new Random(7),[0,0,0,0,0,0,0,10000],false,0,
+             [200,80,92,116,72,72,84,2000],[0,0,0,0,0,0,0,67]);
+        Verify(hiresCap.Chosen[7]<=3 && hiresCap.Openings[7]==3,"高回报产业仅补实际缺口");
+        // 保留一名待业者和在职农民，让新行业提供极高收益。
+        for(int gap=2;gap<=4;gap++)
+        {
+            var queue=new Population();
+            Array.Clear(queue.workingPop);
+            queue.workingPop[3]=new([250,0,0,0,0,0,0,0,1]);
+            queue.ChildPop[^1]=2;
+            var c1=queue.Advance(new Random(7),[0,0,0,0,0,0,0,10000],false,0,
+                 [250,0,0,0,0,0,0,2000],[0,0,0,0,0,0,0,gap]);
+            Verify(c1.YoungHires[7]==2 && c1.Rehired[7]==(gap>2?1:0) &&
+                   queue.Count().Jobs[7]==Math.Min(3,gap) && c1.Applicants==3,"新成年优先，其次失业者，在职者不转职");
+        }
+        var pop=new Population();
+        Array.Clear(pop.workingPop);
+        pop.workingPop[5]=new([0,0,0,0,0,0,0,0,10]);
+        var hires=pop.Advance(new Random(7),[100,0,0,0,0,0,0,0],false,0,[1,3,0,0,0,0,0,0]);
+        Verify(hires.YoungHires.Sum()==hires.Adults && hires.YoungHires[0]==1 && hires.Rehired[0]==0 &&
+               hires.Rehired.Sum()==4-hires.Adults && pop.Count().Jobs.Sum()==4 && pop.Count().Unemployed>0,
+               "新成年优先、失业补位、空缺不足");
+    }
+    public static void Run()
+    {
+        var normal=Orders.Default;
+        var b=First(normal);
+        foreach(int tax in new[]{0,10,15,20,25,30})
+        {
+            var r=First(normal with { Tax=tax });
+            Verify(r.Account.Money.Tax==r.Sectors.Sum(x=>x.Taxable*tax/100),"实际征税");
+            Console.WriteLine($"Tax {tax}% revenue {r.Account.Money.Tax} mood {r.Well.Happiness} efficiency {r.Well.Efficiency} births {r.Well.ExpectedBirths:F3}");
+            if(tax>15) Verify(r.Well.Happiness<b.Well.Happiness && r.Well.ExpectedBirths<b.Well.ExpectedBirths,"高税代价");
+        }
+        var change=normal with {Tax=25};
+        Rejected(()=>new Simulation([change],normal with {Tax=10}).Replay());
+        Rejected(()=>new Simulation([Act(0)],Act(0)).Replay());
+        var persistent=new Simulation([change,Act(0,5),normal,normal,normal,normal,normal,normal],Act(0)).Replay();
+        Verify(persistent.Ledger[^1].Government.Tax==25 && persistent.Ledger[^1].Government.Active(0)
+               && !persistent.Preview!.Government.Active(0) && persistent.Preview.Government.Active(5),"持续与废止");
+        var subsidy=First(Act(0));
+        Verify(subsidy.Sectors[0].Workers<=200 && subsidy.Sectors[0].Profit>b.Sectors[0].Profit &&
+               subsidy.Account.Money.Subsidy>0,"补贴提高净利但不能突破岗位上限");
+        Verify(Population.AllocateJobs(100,b.Sectors.Select(s=>s.Profit).ToArray())[0] <
+               Population.AllocateJobs(100,subsidy.Sectors.Select(s=>s.Profit).ToArray())[0],"岗位充足时补贴吸引择业");
+        CheckLandAndJobs();
+        Verify(First(Act(12)).Well.Happiness>b.Well.Happiness,"幸福提升");
+        Verify(First(Act(10)).Well.Capacity==3200,"住房");
+        Verify(Welfare.Growth(1200,2400,1)>Welfare.Growth(1100,2400,1) &&
+               Welfare.Growth(1200,2400,1)>Welfare.Growth(1300,2400,1) && Welfare.Growth(2400,2400,1)==0,"承载力");
+        var noTools=First(Trade(new Deal(3,260,0)));
+        Verify(noTools.Sectors.All(x=>x.Production==0 && x.Tax==0 && x.OnDuty==0),"无工具不得生产");
+        Verify(b.Sectors.All(x=>x.Wear>0)&&b.Account.Goods[3].Input==b.Sectors.Sum(x=>x.Wear),"各业用工具");
+        var scarce=First(Trade(new Deal(1,360,0),new(2,540,0),new(3,259,0)));
+        Verify(scarce.Sectors[3].Production==0,"无原料不得造工具");
+        Rejected(()=>First(Trade(new Deal(1,1,1))));
+        Rejected(()=>First(Trade(new Deal(0,1,1,7))));
+        Rejected(()=>First(Trade(new Deal(1,1,0,2))));
+        Verify(b.World.Trades.Any(t=>t.Buyer!=0 && t.Seller!=0),"AI 自主贸易");
+        Verify(b.World.Trades.Length>0 && b.World.Trades.All(t=>t.Freight>0 && t.Arrival>0),"首月 AI 撮合");
+        foreach(var a in b.World.Towns)
+        foreach(var z in b.World.Towns.Where(t=>t!=a))
+        {
+            int next=a.Id;
+            var route=Transport.Path(a.Id,z.Id);
+            int distance=0;
+            foreach(int key in route.Legs)
+            {
+                var leg=Transport.Map.Links[Math.Abs(key)-1];
+                Verify(next==(key>0?leg.A:leg.B),"商路必须连续");
+                next=key>0?leg.B:leg.A;
+                distance+=leg.Km;
+            }
+            Verify(next==z.Id && route.Km==distance && route.Days>0,"路程与终点");
+        }
+        var invitation=b.World.Requests.First(o=>o.Deal.Months>1);
+        var yes=Trade(invitation.Deal);
+        var no=normal with {Declined=[invitation.Id]};
+        var accepted=First(yes);
+        Verify(accepted.Account.Errors.Count==0 && accepted.World.Trades.Count(t=>t.Request==invitation.Id)==1 &&
+               accepted.Account.Money.Trade==-invitation.Deal.Quantity*invitation.Price,"同意后成交一次");
+        var term=new Simulation([yes,normal,normal],normal).Replay();
+        Verify(term.Ledger.All(r=>r.Contracts.Single().Price==invitation.Price &&
+            r.World.Trades.Count(t=>t.Request==invitation.Id)==1) &&
+            term.Preview!.Contracts.Length==0,"应邀长约每期发运一次，到期停止");
+        Rejected(()=>First(Trade(invitation.Deal with {Months=1})));
+        Verify(First(no).World.Trades.SequenceEqual(b.World.Trades) && b.Account.Money.Trade==0,"拒绝或不回复不扣款");
+        Rejected(()=>First(yes with {Declined=no.Declined}));
+        Rejected(()=>First(Trade(invitation.Deal,invitation.Deal)));
+        Rejected(()=>First(Trade(invitation.Deal with {Quantity=invitation.Deal.Quantity+1})));
+        Rejected(()=>new Simulation([normal],yes).Replay());
+        var grain=b.World.Towns[1];
+        var bought=First(Trade(new Deal(0,100,1,1)));
+        var routeHome=Transport.Path(1,0);
+        int fee=routeHome.Charge(0,100);
+        Verify(bought.Account.Money.Trade==-100*grain.Ask[0] && bought.Current.Stock[0]==2400 &&
+               bought.Current.Transit[0]==100 && bought.Account.Money.Freight==fee &&
+               bought.World.Towns[1].Stock[0]==grain.Stock[0]-100 &&
+               bought.World.Towns[1].Gold==grain.Gold+100*grain.Ask[0],"发货扣库、在途与运费");
+        Verify(First(Trade(new Deal(0,grain.Supply[0],1,1),new(0,1,1,1))).Account.Errors.Count==1,
+               "不可重复卖出同一批库存");
+        Verify(First(Trade(new Deal(0,-2401,1,2))).Account.Errors.Any() &&
+               First(Trade(new Deal(0,5000,1,1))).Account.Errors.Any(),"拒绝超卖与透支");
+        int affordable=routeHome.Affordable(0,grain.Ask[0],18000,100000);
+        Verify(affordable*grain.Ask[0]+routeHome.Charge(0,affordable)<=18000 &&
+               (affordable+1)*grain.Ask[0]+routeHome.Charge(0,affordable+1)>18000,"运费约束购买力");
+        var buy=Trade(new Deal(0,100,5,1),invitation.Deal);
+        var spot=Trade(new Deal(0,50,1,1));
+        var sim=new Simulation([buy,spot,normal,normal,normal],normal);
+        var exchange=sim.Replay();
+        Verify(exchange.Ledger[0].Current.Gold==18000-exchange.Ledger[0].Contracts.Sum(c=>c.Paid)-fee,"签约扣费");
+        Verify(exchange.Ledger[1].Account.Goods[0].Received==100 && exchange.Ledger[2].Account.Goods[0].Received==150,"现货并行、到货一次");
+        Verify(exchange.Lifetime!.ContractExpense==exchange.Ledger.Sum(x=>x.Contracts[0].Paid) &&
+               exchange.Lifetime.ContractIncome==-exchange.Ledger.Take(3).Sum(x=>x.Contracts[1].Paid) &&
+               exchange.Preview!.Contracts.Length==0 && exchange.Preview.Account.Goods[0].Received==100,"合同到期后末批到货");
+        Rejected(()=>new Simulation([buy,buy],normal).Replay());
+        Verify(JsonSerializer.Serialize(sim.Replay())==JsonSerializer.Serialize(exchange),"固定种子");
+        Verify(Mortality.Survivors(1000,1439,new Random(1),true)==0,"120 岁上限");
+        foreach(int age in new[]{0,10,40,65,80,95})
+        {
+            int left=100000;
+            Random rng=new(42);
+            for(int m=0;m<12;m++) left=Mortality.Survivors(left,age*12+m,rng,false);
+            double expected=1-Math.Pow(1-Mortality.Monthly[age],12);
+            Verify(Math.Abs(1-left/100000d-expected)<5*Math.Sqrt(expected*(1-expected)/100000),"自然死亡率");
+        }
+        var population = new Population();
+        int initial = population.Count().Total;
+        Verify(population.Hunger(19)==0 && population.Hunger(0)==0 &&
+               population.Hunger(1)==1 && population.Count().Total==initial-1,"饥荒死亡按月结转");
+        var famine = First(Trade(new(0,2400,0),new(3,260,0)));
+        Verify(famine.Account.Goods[0].Lack==famine.Account.Goods[0].Need &&
+               famine.HungerDeaths==famine.Account.Goods[0].Lack/20 &&
+               famine.Changes.Natural==b.Changes.Natural &&
+               famine.After.Total==b.After.Total-famine.HungerDeaths,"当月消费后扣除饥荒死亡");
+        var varied=Enumerable.Repeat(normal,12).ToArray();
+        var seededA=new Simulation(varied,normal,1).Replay();
+        var seededB=new Simulation(varied,normal,2).Replay();
+        Verify(!seededA.Ledger.Select(r=>r.Changes.Natural).SequenceEqual(seededB.Ledger.Select(r=>r.Changes.Natural)),"随机序列");
+        var starving=new Simulation([Trade(new(0,2400,0),new(3,260,0))],normal).Replay();
+        Verify(starving.Ledger[0].HungerDeaths>0 && starving.Preview!.Well.SupplyPenalty>0,"缺粮反馈");
+        var exhausted=new Simulation([Trade(new(3,260,0),new(3,40,1,4))],normal).Replay();
+        Verify(exhausted.Ledger[0].Sectors.All(x=>x.Production==0) &&
+               exhausted.Preview!.Sectors.Any(s=>s.Production>0),"在途工具不得提前开工");
+        var shortage=new Simulation([Trade(new(3,-10,3,3),new(3,250,0))],normal).Replay().Preview!;
+        Verify(shortage.Contracts.Single().Filled==0 && shortage.Account.Money.Trade==0,"合同缺货不凭空补货");
+        var commands=Enumerable.Repeat(normal,360).ToArray();
+        commands[0]=Act(9,11) with { Builds=[new(Tile(27),8)] };
+        var game=new Simulation(commands,normal).Replay();
+        Verify(game.Preview==null && game.Years.Length==30,"终局");
+        Verify(game.Years[0].To == 11 && game.Lifetime!.Born == game.Years.Sum(y=>y.Born),"年度归集");
+        Verify(game.Lifetime!.Money.Trade==game.Ledger.Sum(x=>x.Account.Money.Trade),"累计交易");
+        Verify(game.Lifetime.Natural==game.Lifetime.DeathsByAge.Sum(),"死亡年龄");
+        Verify(game.Ledger[0].Before.Total==1200 && game.InitialAges.Sum()==1200,"人口初始");
+        foreach(var ledger in new[]{game.Ledger,exchange.Ledger})
+        foreach(var r in ledger)
+        {
+            var towns=r.World.Towns;
+            Verify(towns.Length==7 && towns.Sum(t=>t.NetTrade)==0,"七镇贸易金守恒");
+            foreach(var t in towns)
+            {
+                var incoming=r.World.Trades.Where(x=>x.Buyer==t.Id).ToArray();
+                var outgoing=r.World.Trades.Where(x=>x.Seller==t.Id).ToArray();
+                Verify(t.NetTrade==outgoing.Sum(x=>x.Value)-incoming.Sum(x=>x.Value),"逐镇货款对账");
+                var previous=r.Month==0?null:ledger[r.Month-1].World.Towns[t.Id];
+                Verify((previous?.EndGold??18000)+t.NetTrade-t.Freight==t.Gold,"跨月货款");
+                for(int i=0;i<Market.Count;i++)
+                {
+                    Verify(t.NetGoods[i]==t.Received[i]-
+                           outgoing.Where(x=>x.Item==i).Sum(x=>x.Quantity),"逐镇进出口对账");
+                    Verify(t.EndStock[i]>=0 && t.Stock[i]+t.Output[i]-t.Used[i]-
+                           t.Construction[i]==t.EndStock[i],"各镇结存");
+                    int start=previous?.EndStock[i]??World.Places[t.Id].Initial[i];
+                    Verify(start+t.Received[i]-t.Sent[i]-t.StorageChange[i]==t.Stock[i],"跨月库存");
+                    Verify((previous?.Transit[i]??0)+incoming.Where(x=>x.Item==i).Sum(x=>x.Quantity)
+                        ==t.Transit[i]+t.Received[i],"在途连续性");
+                    Verify(t.Received[i]==r.World.Arrivals.Where(x=>x.Buyer==t.Id && x.Item==i && x.Arrival==r.Month).Sum(x=>x.Quantity),"到货日");
+                    Verify(t.Freight==incoming.Sum(x=>x.Freight),"运费对账");
+                }
+            }
+            Verify(r.Ages.Sum()==r.After.Total && r.Ages.Take(16).Sum()==r.After.Children &&
+                r.Ages.Skip(60).Sum()==r.After.Elderly, "分龄对账");
+            Verify(r.Before.Total+r.Changes.Born-r.Changes.Natural-r.HungerDeaths==r.After.Total,"人口");
+            Verify(r.Changes.Chosen.Select((v,k)=>v<=r.Changes.Openings[k]).All(x=>x),"各批次共享招聘额度");
+            Verify(r.Changes.Chosen.Sum()+r.Changes.Unemployed==r.Changes.Applicants+r.Changes.Displaced,"就业");
+            Verify(r.Sectors.Select((s,i)=>s.Workers<=r.Land.Jobs[i] && s.OnDuty<=s.Workers).All(ok=>ok) &&
+                   r.After.Working==r.After.Jobs.Sum()+r.After.Unemployed &&
+                   r.Sectors.Sum(s=>s.Workers)+r.Changes.Unemployed==r.Before.Working-r.Changes.Retired+
+                   r.Changes.Adults-r.Changes.DeathsByAge[16..60].Sum(),"岗位和适龄人口");
+            for(int k=0;k<Market.Count;k++){
+                var g=r.Account.Goods[k];
+                Verify(g.Input==r.Sectors.Sum(s=>s.Inputs![k]+(k==3?s.Wear:0)),"配方与工具耗用");
+                Verify(r.Sectors[k].Realized<=g.Used+g.Input+g.Construction+g.Sent && g.Made<=r.Sectors[k].Limit,"库存和税基约束");
+                if(Market.Recipes.TryGetValue(k,out var recipe))
+                    Verify(recipe.Ingredients.Select((q,j)=>q*((g.Made+recipe.Batch-1)/recipe.Batch)==r.Sectors[k].Inputs![j]).All(x=>x),"投料比例");
+            }
+            var budget=r.Account.Money;
+            Verify(budget.Start+budget.Tax-budget.Subsidy-budget.Upkeep-budget.Relief+budget.Trade-budget.Freight-budget.Programs-budget.Interest-budget.Construction==budget.End,"财政");
+            foreach(var g in r.Account.Goods)
+                Verify(g.Start+g.Reserve+g.Made+g.Trade==g.End+g.Stored+g.Used+g.Input+g.Construction &&
+                       g.Need==g.Used+g.Lack && g.End>=0 && g.Stored>=0,"物资");
+        }
+        int runs=int.TryParse(Environment.GetEnvironmentVariable("TOWN_STRESS"),out int extra)?Math.Clamp(extra,0,200):0;
+        foreach(int seed in new[]{171,2,92817,1027}.Concat(Enumerable.Range(1000,runs).Where(seed=>seed!=1027)))
+        {
+            var world=new World(seed);
+            int count=0,lowest=int.MaxValue,hunger=0,builds=0,locks=0,lowestPop=int.MaxValue;
+            for(int i=0;i<360;i++)
+            {
+                var r=world.RunMonth(i,normal);
+                count+=r.World.Trades.Length;
+                var ai=r.World.Towns.Skip(1);
+                lowest=Math.Min(lowest,ai.Min(t=>t.EndGold));
+                lowestPop=Math.Min(lowestPop,ai.Min(t=>t.EndPopulation));
+                hunger+=ai.Sum(t=>t.HungerDeaths);
+                builds+=ai.Count(t=>t.Construction.Sum()>0);
+                locks+=r.World.Trades.Count(t=>t.Contract);
+                Verify(ai.All(t=>t.EndPopulation>0),$"种子 {seed} 第 {i+1} 月出现无人镇");
+                if(seed is 171 or 2 or 92817 or 1027)
+                    Verify(lowest>=0,$"种子 {seed} 第 {i+1} 月自治镇出现负债，最低 {lowest} 金");
+                if(i==359)Verify(ai.All(t=>t.EndPopulation>1200) && locks>0 && builds>0 && count>locks,"自治镇建设、长约与现货");
+                if(i==359)Console.WriteLine($"seed {seed} {count} trades, {locks} long, {builds} builds, {hunger} hunger, min {lowest}, minPop {lowestPop}, final {r.World.Towns.Skip(1).Min(t=>t.EndPopulation)}");
+            }
+        }
+        Console.WriteLine($"PASS: 360 months, {game.Lifetime.Natural} natural deaths, {game.Ledger[^1].After.Total} residents");
     }
 }

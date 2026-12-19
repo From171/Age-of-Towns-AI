@@ -4,48 +4,57 @@ public sealed class Population
 {
     const int AdultAgeYears = 16, RetireAgeYears = 60, DeathAgeYears = 120;
     public int[] ChildPop { get; } = new int[AdultAgeYears * 12];
+    const int N=Market.Count;
+    [System.Runtime.CompilerServices.InlineArray(N+1)]
     public struct WorkingPop
     {
-        public int WorkerPop, FarmerPop, MinerPop, LumberjackPop;
-        public readonly int[] Counts => [FarmerPop, MinerPop, LumberjackPop, WorkerPop];
-        public readonly int Total => FarmerPop + MinerPop + LumberjackPop + WorkerPop;
-        public WorkingPop(int[] counts) =>
-            (FarmerPop, MinerPop, LumberjackPop, WorkerPop) = (counts[0], counts[1], counts[2], counts[3]);
+        int first;
+        public int Unemployed { get=>this[N]; set=>this[N]=value; }
+        public int[] Counts => this[..].ToArray();
+        public int Total { get { int n=0; for(int i=0;i<=N;i++)n+=this[i]; return n; } }
+        public WorkingPop(int[] counts) { counts.CopyTo(this[..]); }
     }
     public WorkingPop[] workingPop { get; } = new WorkingPop[(RetireAgeYears - AdultAgeYears) * 12];
     public int[] OldPop { get; } = new int[(DeathAgeYears - RetireAgeYears) * 12];
 
-    public record Census(int Children, int[] Jobs, int Elderly)
+    public record Census(int Children, int[] Jobs, int Elderly, int Unemployed)
     {
-        public int Working => Jobs.Sum();
+        public int Working => Jobs.Sum()+Unemployed;
+        public decimal UnemploymentRate => Working==0 ? 0 : 100m*Unemployed/Working;
         public int Total => Children + Working + Elderly;
     }
     public Census Count()
     {
-        int[] jobs = new int[4];
+        int[] jobs = new int[N];
         foreach (var p in workingPop)
-        {
-            jobs[0] += p.FarmerPop;
-            jobs[1] += p.MinerPop;
-            jobs[2] += p.LumberjackPop;
-            jobs[3] += p.WorkerPop;
-        }
-        return new(ChildPop.Sum(), jobs, OldPop.Sum());
+            for(int k=0;k<N;k++)jobs[k]+=p[k];
+        return new(ChildPop.Sum(), jobs, OldPop.Sum(),workingPop.Sum(p=>p.Unemployed));
     }
 
     public Population()
     {
         // 开局把职业分散到各月龄，避免一整代人都在同一行业。
-        int[] jobs = [200, 180, 220, 192];
+        int[] jobs = [200,80,92,116,72,72,84,64,12];
         for (int i = 0; i < ChildPop.Length; i++) ChildPop[i] = 1 + i / 4 % 2;
-        for (int i = 0; i < 120; i++) OldPop[i * 6 + 5] = 1;
+        // 用生命表的生存曲线分配 120 位老人，避免开局出现大量百岁老人。
+        double[] survival = new double[OldPop.Length];
+        survival[0] = 1;
+        for (int i = 1; i < survival.Length; i++)
+            survival[i] = survival[i - 1] * (1 - Mortality.Monthly[60 + (i - 1) / 12]);
+        double cumulative = 0, scale = 120 / survival.Sum();
+        for (int i = 0; i < survival.Length; i++)
+        {
+            int previous = (int)Math.Round(cumulative);
+            cumulative += survival[i] * scale;
+            OldPop[i] = (int)Math.Round(cumulative) - previous;
+        }
         Fill(Enumerable.Range(0, workingPop.Length), jobs, i => 1 + i / 4 % 2);
     }
 
     // 按剩余名额比例逐个安排，保持每个年龄组总人数不变。
     void Fill(IEnumerable<int> slots, int[] jobs, Func<int, int> size)
     {
-        int[] placed = new int[4];
+        int[] placed = new int[N+1];
         foreach (int i in slots)
         {
             WorkingPop group = default;
@@ -53,62 +62,166 @@ public sealed class Population
             for (int j = 0; j < n; j++)
             {
                 int best = -1;
-                for (int k = 0; k < 4; k++)
+                for (int k = 0; k <= N; k++)
                     if (jobs[k] > placed[k] && (best == -1 ||
                         (2 * placed[k] + 1) * jobs[best] < (2 * placed[best] + 1) * jobs[k])) best = k;
                 placed[best]++;
-                switch (best)
-                {
-                    case 0: group.FarmerPop++; break;
-                    case 1: group.MinerPop++; break;
-                    case 2: group.LumberjackPop++; break;
-                    case 3: group.WorkerPop++; break;
-                }
+                group[best]++;
             }
             workingPop[i] = group;
         }
     }
 
-    // 唯一的择业信号是个人净利润，立方放大差异。最大余数法保住整数总人数。
+    // 择业参考可售产量下的个人净利，平方放大差异。最大余数法保住整数总人数。
     public static int[] AllocateJobs(int people, decimal[] profits)
     {
-        var weights = profits.Select(p => p * p * p).ToArray();
+        var weights = profits.Select(p => p * p).ToArray();
         decimal sum = weights.Sum();
+        if(sum==0) return AllocateJobs(people,Enumerable.Repeat(1m,profits.Length).ToArray());
         var quotas = weights.Select(w => w * people / sum).ToArray();
         var result = quotas.Select(q => (int)q).ToArray();
-        foreach (int i in Enumerable.Range(0, 4).OrderByDescending(i => quotas[i] - result[i])
+        foreach (int i in Enumerable.Range(0, profits.Length).OrderByDescending(i => quotas[i] - result[i])
                                     .Take(people - result.Sum())) result[i]++;
         return result;
     }
 
-    decimal birthFraction, hungerFraction;
-    public record Changes(int Adults, int Retired, int Natural, int Born, int Applicants, int[] Chosen);
-    public Changes Advance(int month, decimal[] profits)
+    public int[] Ages()
     {
-        int adults = ChildPop[^1], retired = workingPop[^1].Total, natural = OldPop[^1];
+        int[] ages = new int[120];
+        for (int i = 0; i < ChildPop.Length; i++) ages[i / 12] += ChildPop[i];
+        for (int i = 0; i < workingPop.Length; i++) ages[16 + i / 12] += workingPop[i].Total;
+        for (int i = 0; i < OldPop.Length; i++) ages[60 + i / 12] += OldPop[i];
+        return ages;
+    }
+
+    int[] ApplyMortality(Random rng, bool clinic)
+    {
+        int[] losses = new int[120];
+        int Keep(int count, int months)
+        {
+            if (count == 0) return 0;
+            int left = Mortality.Survivors(count, months, rng, clinic);
+            losses[months / 12] += count - left;
+            return left;
+        }
+        for (int i = 0; i < ChildPop.Length; i++) ChildPop[i] = Keep(ChildPop[i],i);
+        for (int i = 0; i < workingPop.Length; i++)
+        {
+            ref var group = ref workingPop[i];
+            int age = 192 + i;
+            for(int k=0;k<=N;k++)group[k]=Keep(group[k],age);
+        }
+        for (int i = 0; i < OldPop.Length; i++) OldPop[i] = Keep(OldPop[i],720+i);
+        return losses;
+    }
+
+    decimal birthFraction;
+    // 游戏平衡假设。默认每人每月需粮 1 千克，全镇断粮一月约有 5% 额外死亡。
+    public const int KgPerHungerDeath = 20;
+    int hungerRemainder;
+    public record Changes(int Adults, int Retired, int Natural, int Born, int Applicants, int[] Chosen, int[] DeathsByAge,
+                          int[] YoungHires, int[] Rehired, int Displaced, int Unemployed,int[] Openings);
+    public Changes Advance(Random rng, decimal[] profits, bool clinic, decimal expectedBirths, int[] capacity,int[]? targetJobs=null)
+    {
+        var losses = ApplyMortality(rng, clinic);
+        int adults = ChildPop[^1], retired = workingPop[^1].Total, natural = losses.Sum();
         Array.Copy(OldPop, 0, OldPop, 1, OldPop.Length - 1);
         OldPop[0] = retired;
         Array.Copy(workingPop, 0, workingPop, 1, workingPop.Length - 1);
-        workingPop[0] = new([adults, 0, 0, 0]);
+        workingPop[0] = new(){Unemployed=adults};
         Array.Copy(ChildPop, 0, ChildPop, 1, ChildPop.Length - 1);
-        birthFraction += Count().Working * 0.0025m;
+        birthFraction += Count().Working == 0 ? 0 : expectedBirths;
         int born = (int)birthFraction;
         birthFraction -= born;
         ChildPop[0] = born;
 
-        // 新成年人及每隔四个月重新择业的在职者。分批汇总以避免小组取整偏差。
-        var slots = Enumerable.Range(0, workingPop.Length).Where(i => i % 4 == 0).ToArray();
-        int applicants = slots.Sum(i => workingPop[i].Total);
-        int[] chosen = AllocateJobs(applicants, profits);
-        Fill(slots, chosen, i => workingPop[i].Total);
-        return new(adults, retired, natural, born, applicants, chosen);
+        // 在职者保留岗位。岗位收缩时按各年龄段人数比例分摊裁减。
+        var employed=Count().Jobs;
+        int[] free=new int[N];
+        // 本月裁减者下月才进入求职队列，不能在同月直接换行业。
+        var waitingByAge=workingPop.Select(p=>p.Unemployed).ToArray();
+        int displaced=0;
+        for(int k=0;k<N;k++)
+        {
+            int excess=Math.Max(0,employed[k]-capacity[k]);
+            free[k]=Math.Max(0,capacity[k]-employed[k]);
+            if(excess==0)continue;
+            displaced+=excess;
+            int carry=employed[k]/2;
+            for(int i=1;i<workingPop.Length;i++)
+            {
+                var group=workingPop[i].Counts;
+                carry+=group[k]*excess;
+                int loss=carry/employed[k];
+                carry%=employed[k];
+                group[k]-=loss;
+                group[N]+=loss;
+                workingPop[i]=new(group);
+            }
+        }
+
+        // 全行业共用一个当月招聘计划，同一空缺不会被多批求职者重复占用。
+        // 按实际缺员招工，单业单月最多吸纳劳动人口的 2%。
+        if(targetJobs!=null)
+        {
+            int cap=Math.Max(1,Count().Working/50);
+            for(int k=0;k<N;k++)
+                free[k]=Math.Min(free[k],Math.Clamp(targetJobs[k]-employed[k],0,cap));
+        }
+        int[] openings=free.ToArray();
+        // 新成年人与其余待业者分两批申请，未获录用者保留在原月龄。
+        int waiting=waitingByAge.Skip(1).Sum();
+        var young=Hire(adults,profits,free);
+        workingPop[0]=new([..young,adults-young.Sum()]);
+        var returning=Hire(waiting,profits,free);
+        // 在职者不参与求职。录用只改变原待业者，保留每个人所属的月龄。
+        int[] remaining=returning.ToArray();
+        for(int i=1;i<workingPop.Length;i++)
+        {
+            int waitingHere=waitingByAge[i];
+            for(int k=0;k<N && waitingHere>0;k++)
+            {
+                int n=Math.Min(remaining[k],waitingHere);
+                workingPop[i].Unemployed-=n;
+                workingPop[i][k]+=n;
+                waitingHere-=n;
+                remaining[k]-=n;
+            }
+        }
+        var chosen=Enumerable.Range(0,N).Select(k=>young[k]+returning[k]).ToArray();
+        int unemployed=adults+waiting+displaced-chosen.Sum();
+        return new(adults,retired,natural,born,adults+waiting,chosen,losses,
+                   young,returning,displaced,unemployed,openings);
+    }
+
+    // 满员的行业退出本轮，剩余名额按原利润权重继续分配。
+    static int[] Hire(int people,decimal[] profits,int[] free)
+    {
+        int[] assigned=new int[N];
+        while(people>0 && free.Any(n=>n>0))
+        {
+            var weights=profits.Select((p,i)=>free[i]>0?p:0).ToArray();
+            if(weights.Sum()==0)
+            {
+                weights=free.Select(v=>v>0?1m:0m).ToArray();
+            }
+            var choices=AllocateJobs(people,weights);
+            for(int i=0;i<N;i++)
+            {
+                int n=Math.Min(free[i],choices[i]);
+                people-=n;
+                assigned[i]+=n;
+                free[i]-=n;
+            }
+        }
+        return assigned;
     }
 
     public int Hunger(int foodShortage)
     {
-        hungerFraction += foodShortage * 0.05m;
-        int deaths = (int)hungerFraction;
-        hungerFraction -= deaths;
+        hungerRemainder += foodShortage;
+        int deaths = hungerRemainder / KgPerHungerDeath;
+        hungerRemainder %= KgPerHungerDeath;
         if (deaths == 0) return 0;
         // 按人口比例分摊饥荒死亡，累计余数，避免优先扣某个职业。
         int total = Count().Total, carry = total / 2;
