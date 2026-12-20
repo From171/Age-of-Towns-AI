@@ -16,7 +16,7 @@ const delta=n=>`<strong class="${n<0?'down':n>0?'up':'flat'}">${sign(n)}</strong
 const date=n=>`第 ${Math.floor(n/12)+1} 年 · ${n%12+1} 月`;
 
 // 存档只记录指令。规则变化可能改变同号贸易邀约，重演不兼容时需更换存档版本。
-const key=watch=>watch?'town-watch-v6':'town-realm-v6';
+const key=watch=>watch?'town-watch-v8':'town-realm-v8';
 const blank=()=>({tax:null,acts:[],deals:[]});
 const fresh=(watch=false)=>({watch,seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1,history:[],draft:blank()});
 let game=fresh(), result, page='world', busy=false, selected=-1, toastTime;
@@ -93,10 +93,13 @@ async function commit(candidate,message=''){
   clockControls();
   try{
     const next=await request(candidate);
-    if(candidate.history.length===game.history.length+1)message=completionNotice(next)||message;
+    const advanced=candidate.history.length===game.history.length+1&&candidate.seed===game.seed&&candidate.watch===game.watch;
+    if(advanced)message=completionNotice(next)||message;
+    if(candidate.history!==game.history&&!advanced)$('#warnings').hidden=true;
     game=candidate;result=next;
     if(!next.preview)pause();
     busy=false;save();render();
+    if(advanced)resourceAlert(next.ledger.at(-1));
     if(message)toast(message);
     return true;
   }catch(e){
@@ -153,7 +156,7 @@ function schedule(due=performance.now()+1000/speed){
     pendingTick=null;
     game=candidate;result=next;
     if(!next.preview)pause();
-    save();render(true);
+    save();render(true);resourceAlert(next.ledger.at(-1));
     const finished=completionNotice(next);
     if(finished)toast(finished);
     else if(next.ledger.length%12===0){
@@ -178,10 +181,11 @@ function togglePlay(){
   playing=true;clockControls();schedule();
 }
 function navigate(to,kind){
-  if(kind)reportType=kind;
+  if(kind){reportType=kind;reportView='table';sheet='goods';columnPage=tablePage=0}
   if(to==='book'&&page===to){render();$('#scrollPane').scrollTop=0;return}
   if(to==='land'&&cityId<0){openCity(0);return}
   if(to==='home')focusTown=0;
+  if(page!==to){probe=-1;seriesPage=0}
   if(to==='neighbor')cityId=-1;
   page=to;previewId++;render();
   $('#scrollPane').scrollTop=0;
@@ -197,15 +201,19 @@ function render(tick=false){
     b.end<0?'预计欠款 '+fmt(-b.end)+' 金，月息 1%（最高 3,000 金）。可出售物资还款。':'';
   const missed=current.contracts.filter(c=>c.filled!==c.quantity);
   if(r&&missed.length)$('#issue').textContent+=' 合同未足额发运 · '+missed.map(c=>names[c.item]+' 少 '+fmt(Math.abs(c.quantity-c.filled))+' '+units[c.item]).join('、');
+  const house=$('#housing'),space=current.well.capacity-current.after.total;
+  house.textContent=`${r?'预计月末':'终局'} · 住房 ${housingText(current.after.total,current.well.capacity)}　迁入 ${current.development.arrivals} 人`;
+  house.classList.toggle('tight',space<=0);
+  house.title='住房占用 '+fmt(current.after.total)+' / '+fmt(current.well.capacity)+' 人，点击查看人口';
   const stocks=$('#stocks'),order=[9,8,0,1,2,3,4,5,6,7];
   if(!stocks.children.length)stocks.innerHTML=order.map(i=>
     `<div class="stock">${art(i)}<div><div class="sub">${names[i]} <small>${units[i]}</small></div><b></b> <strong></strong></div></div>`).join('');
   order.forEach((i,index)=>{
     const f=current.account.goods[i], now=i===9?current.before.total:i===8?current.current.gold:current.current.stock[i];
     const end=i===9?current.after.total:i===8?b.end:f.end;
-    const tip=!r?'终局结余':i===8?`当前可用 ${fmt(now)} 金，货款 ${sign(b.trade)} 金，运费 ${b.freight} 金，建设 ${sign(-b.construction)} 金。剩余预计变化 ${sign(end-now)} 金，已扣款不重复计入`:'当前可用 / 预计至月末的变化';
+    const tip=!r?'终局结余':i===8?`当前可用 ${fmt(now)} 金，货款 ${sign(b.trade)} 金，我方运费 ${b.freight} 金，军费 ${b.military} 金，建设 ${sign(-b.construction)} 金。剩余预计变化 ${sign(end-now)} 金，已扣款不重复计入`:'当前可用 / 预计至月末的变化';
     const row=stocks.children[index],amount=row.querySelector('b'),change=row.querySelector('strong');
-    row.title=tip;
+    row.title=i===9?house.title+'。本月人口净变含出生、死亡和迁入。':tip;
     const value=fmt(r?now:end),diff=end-now;
     if(amount.textContent!==value)amount.textContent=value;
     change.textContent=r?sign(diff):'';
@@ -213,12 +221,12 @@ function render(tick=false){
   });
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   const streak=ledger.length-1-ledger.findLastIndex(x=>!x.supplied);
-  $('#foot').textContent=`连续供应充足 ${streak} 个月　·　预计变化从当前可用量算起，交易、调拨及工程款已入账`;
+  $('#foot').textContent=`连续供应充足 ${streak} 个月　·　预计变化从当前可用量算起，交易、调拨、军费及工程款已入账`;
   showWorld(current);
   const panel=$('#panels');
   if(tick&&r&&deferPanel())return;
-  const update=html=>refreshPanel(panel,html,tick);
-  if(page==='world'){panel.innerHTML='';return}
+  const update=html=>{refreshPanel(panel,html,tick);mountVisual()};
+  if(page==='world'){panel.innerHTML='';visualSize.disconnect();return}
   if(page==='neighbor'){update(neighbor(current));return}
   if(page==='home'){
     update(`${migrationPanel(current)}<div class="layout"><section class="card" id="jobs">${jobTable(current,!!r)}</section>
@@ -229,15 +237,16 @@ function render(tick=false){
   }else if(page==='land')update(landPage(current));
   else if(page==='policy'){update(policies(current));if(draftRate!=null&&r&&!$('#rate').disabled){$('#rate').value=draftRate;trialRate(draftRate)}}
   else if(page==='market'){update(tradePanel(current));syncTradeFilters();if($('.offer'))priceDeal($('.offer'))}
+  else if(page==='military')update(defensePage(current));
   else if(page==='people')update(populationView());
-  else {update(reports());labelCells('#panels')}
+  else update(reports());
 }
 function overview(r){
   const w=r.well;
   return title('sun','城镇民生',`<button data-page="policy">调整政策 ${icon('right')}</button>`)+
     `<div class="happy"><div>幸福度 <b>${w.happiness}</b> / 100</div><span>工作效率 ${fmt(w.efficiency)}%</span></div>
     <div class="meter"><i style="width:${w.happiness}%"></i></div>
-    <div class="entries"><div>承载人口<b>${fmt(r.before.total)} / ${fmt(w.capacity)}</b></div>
+    <div class="entries"><div>月初人口 / 住房<b>${fmt(r.before.total)} / ${fmt(w.capacity)}</b></div>
     <div>预期出生 · 实际计入<b>${fmt(w.expectedBirths)} · ${r.changes.born} 人</b></div>
     <div>月初失业率 · 幸福度影响<b>${fmt(r.before.unemploymentRate)}% · −${w.jobPenalty} 点</b></div>
     <div>现行利润税率<b>${r.government.tax}%</b></div>
@@ -249,15 +258,6 @@ function supply(r){
   return title('chart','生产耗用',`<span>${idle?'未开工 '+idle+' 人':'全部开工'}</span>`)+
    `<div class="material">${r.account.goods.map((g,i)=>`<div>${art(i)}<b>${names[i]}</b><p>${outlets[i]}<br>基础月产 ${result.unitOutput[i]} ${units[i]} / 人 · 基价 ${result.basePrice[i]} 金<br>${recipeText(i)}</p><p>到货 +${g.received}　发运 −${g.sent}　在途 ${g.inTransit}<br>生产 +${fmt(g.made)}（计税 ${fmt(r.sectors[i].realized)}）　生产耗用 −${fmt(g.input)}${g.construction?`　建设 −${fmt(g.construction)}`:''}<br>居民 −${fmt(g.used)}　余 ${fmt(g.end)}</p>${g.lack?`<strong class="down">居民缺 ${g.lack} ${units[i]}</strong>`:''}</div>`).join('')}</div>
    <p>开工时每 ${r.well.toolLife} 名同业劳动者耗用 1 件工具，不足一组向上取整。原料按整批投入，产出的工具下月才能用于开工。库存与本月生产合计达到约 3.5 个月的预计耗用量时停产。高产矿区和林区可备 7 个月，公共仓储另加 2 个月。</p>`;
-}
-function labelCells(parent){
-  document.querySelectorAll(parent+' table').forEach(table=>{
-    const labels=Array.from(table.querySelectorAll('th'),cell=>cell.textContent);
-    table.querySelectorAll('tbody tr').forEach(row=>{
-      Array.from(row.cells).forEach((cell,i)=>cell.dataset.label=labels[i]);
-    });
-    table.classList.add('compact');
-  });
 }
 function jobTable(r,live){
   const {changes:c,account:a,before:p}=r, g=a.goods[0];
@@ -287,9 +287,6 @@ function details(r,live){
     r.account.goods.map((g,i)=>g.lack?`<p class="down">${names[i]}短缺 ${fmt(g.lack)} ${units[i]}${i?'，应急支出 '+fmt(g.lack*10)+' 金':''}</p>`:'').join('');
 }
 
-function lawLog(r){
-  return `<p>有效法案　${r.government.laws.map(l=>result.rules[l.id].name).join(' · ')||'无'}　　幸福度 ${r.well.happiness}　工作效率 ${fmt(r.well.efficiency)}%</p>`;
-}
 function taxFacts(r,base=r){
   const w=r.well,g=r.government;
   return stats([['本月利润税',fmt(r.account.money.tax)+' 金','变化 '+sign(r.account.money.tax-base.account.money.tax)+' 金'],
@@ -333,7 +330,7 @@ async function trialRate(value){
 }
 function moneyTable(r){
   const b=r.account.money;
-  return `<div class="entries">${['月初镇库','利润税收','产业补贴','公共开支','建筑维护','应急支出','政令开支','债务利息','交易货款','运输支出','建设支出','月末镇库'].map((n,i)=>`<div>${n}<b>${fmt([b.start,b.tax,-b.subsidy,-b.upkeep,-b.maintenance,-b.relief,-b.programs,-b.interest,b.trade,-b.freight,-b.construction,b.end][i])} 金</b></div>`).join('')}</div>`;
+  return `<div class="entries">${['月初镇库','利润税收','产业补贴','公共开支','建筑维护','应急支出','政令开支','债务利息','交易货款','运输支出','建设支出','军费','月末镇库'].map((n,i)=>`<div>${n}<b>${fmt([b.start,b.tax,-b.subsidy,-b.upkeep,-b.maintenance,-b.relief,-b.programs,-b.interest,b.trade,-b.freight,-b.construction,-b.military,b.end][i])} 金</b></div>`).join('')}</div>`;
 }
 function mortalityLine(r){
   const deaths=r.changes.natural+r.hungerDeaths;
@@ -344,18 +341,6 @@ function mortalityLine(r){
   const carried=result.ledger.slice(0,r.month).reduce((kg,row)=>kg+row.account.goods[0].lack,0)%kg;
   const note=lack||carried?`<p>饥荒结算　上月余数 ${carried} ＋ 本月缺粮 ${fmt(lack)} ＝ ${fmt(carried+lack)} 千克。每满 ${kg} 千克计 1 人，余 ${(carried+lack)%kg} 千克转入下月。</p>`:'';
   return `<p>${r===result.preview?'本月预计':'当月实绩'}　自然死亡 ${r.changes.natural} 人　·　饥荒死亡 ${r.hungerDeaths} 人　·　合计死亡 ${deaths} 人（占月初人口 ${rate}）</p>${note}`;
-}
-function book(){
-  const rows=result.ledger, index=selected<0?rows.length-1:selected, r=rows[index];
-  if(!r)return `<section class="card empty">${icon('book')}<h2>尚未结算第一个月</h2><p>点击播放，首月结束后即可查看账本。</p><button data-page="home">返回总览 ${icon('right')}</button></section>`;
-  const {changes:c,orders:o,before:p,after:q}=r;
-  return `<section class="card">`+title('book','月度账本',`<span>${date(index)}</span>`)+periodPicker(index,true)+'</section>'+trend(rows.slice(Math.max(0,index-11),index+1))+'<section class="card">'+
-    `<p>税率 ${r.government.tax}%　·　${industries.map((n,i)=>n+'补贴 '+r.government.subsidies[i]+'%').join('　·　')}</p>
-    <div class="scroll"><table><thead><tr><th>物资</th><th>月初</th><th>到货</th><th>发运</th><th>在途</th><th>运费</th><th>货款</th><th>转入储备</th><th>生产</th><th>生产耗用</th><th>建设耗用</th><th>民需</th><th>实耗</th><th>缺口</th><th>月末</th><th>储备变化</th></tr></thead>
-    <tbody>${r.account.goods.map((g,i)=>`<tr><td>${art(i)}${names[i]}</td><td>${fmt(g.start)}</td><td>${g.received}</td><td>${g.sent}</td><td>${g.inTransit}</td><td>${g.freight}</td><td>${delta(-g.paid)}</td><td>${sign(g.store)}</td><td>${fmt(g.made)}</td><td>${fmt(g.input)}</td><td>${fmt(g.construction)}</td><td>${fmt(g.need)}</td><td>${fmt(g.used)}</td><td class="${g.lack?'down':''}">${g.lack}</td><td><b>${fmt(g.end)}</b></td><td>${fmt(g.reserve)} → ${fmt(g.stored)}</td></tr>`).join('')}</tbody></table></div>
-    <p><button data-trades="all" data-index="${r.month}">在贸易中查看当月成交 · ${r.world.trades.length} 笔 ${icon('right')}</button></p>${lawLog(r)}${landLog(r)}
-    <p>月初 ${p.total} 人　·　出生 ${c.born}　·　迁入 ${r.development.arrivals}　·　月末 ${q.total} 人（儿童 ${q.children}，劳动 ${q.working}，老年 ${q.elderly}）　·　失业 ${q.unemployed} 人（${fmt(q.unemploymentRate)}%）</p>${mortalityLine(r)}</section>
-    <div class="layout"><section class="card">${title('people','职业与收入')}${careerTable(r)}</section><section class="card">${title('policy','财政收支')}${moneyTable(r)}</section></div>`;
 }
 function careerTable(r){
   const c=r.changes;
@@ -419,13 +404,14 @@ document.addEventListener('click',e=>{
     case 'settings':modal('存档管理',`<p>自动保存在当前浏览器，旧版存档单独保留。刷新会暂停时间。</p><p>本局种子 ${game.seed}，已结算 ${game.history.length} 个月，上限 ${result.limit} 个月。</p><button data-action="undo" ${game.history.length?'':'disabled'}>撤回上月</button>　　 <button class="danger" data-action="reset">重新开局</button>`);break;
     case 'reset':modal('确认重新开局？','<p>本浏览器内的本局进度将被替换。此操作无法撤回。</p><button class="danger" data-action="confirm">确认重新开局</button>　<button data-action="close">取消</button>');break;
     case 'confirm':$('dialog').close();resumeOnClose=false;clearViews();commit(fresh(game.watch),'已重新开局');break;
-    case 'help':modal('七镇河谷 · 玩法指南',`<h3>世界地图</h3><p>拖动地图平移，滚轮或右下角加减号缩放。点击城镇可查看当地生产与交易，点世界地图返回全图。世界格边长 24 公里，放大到城镇时每格细分为 5 × 5 个地块。虚线是最大边界，实线是当前城墙，随人口峰值向外扩展。滚轮缩小即可看回世界地图。建设图可换镇、拖动和点选地块。只有河谷镇可以施工。商路沿道路和河道显示本月发运，同一路段可承载多条线路。点商路可在贸易下筛选成交明细。贸易请求可接受或拒绝，当月不答复自动失效。</p>
-    <h3>城际贸易</h3><p>自治镇会建设、升级、调整税率与法案、管理储备和签订合同。按供需与运输距离撮合，优先选择含运费与时间成本仍合算的货源。发运时卖方收货款，买方另付运费。公路每天 15 公里，顺流 30 公里，逆流 20 公里，装卸 2 天，每次水陆换装多 2 天，每 30 天向上取整为一个月。到货月初入库，终局在途保留。手动买入时 AI 至少保留目标仓位的 75%。AI 自动撮合时将货值每月 1% 计为等待成本，比较报价时使用，不另扣款。合同缺货或缺钱时按实际交付结算，当期未交量作废。</p>
-    <h3>管理时间</h3><p>双箭头结算一个月。点击播放，1× 每秒最多一个月，8× 每秒最多 8 个月。侧栏和下单不会暂停。打开对话框暂停，关闭后恢复原状态。空格播放或暂停，1–4 切换速度，句号单步，F 聚焦，B 建设，T 贸易，R 账本，M 世界地图，Esc 关闭。年末报告保存在报告页。每局最多 100 年。</p>
+    case 'help':modal('七镇河谷 · 玩法指南',`<h3>世界地图</h3><p>拖动地图平移，滚轮或右下角加减号缩放。点击城镇可查看当地生产与交易，点世界地图返回全图。世界格边长 24 公里，放大到城镇时每格细分为 5 × 5 个地块。虚线是最大边界，实线是当前城墙，随人口峰值向外扩展。滚轮缩小即可看回世界地图。建设图可换镇、拖动和点选地块。只有河谷镇可以施工。世界和建设地图只显示在途商路，商路图层保留全部线路，同一路段可承载多条线路。点商路可在贸易下筛选成交明细。贸易请求可接受或拒绝，当月不答复自动失效。</p>
+    <h3>城际贸易</h3><p>自治镇会建设、升级、调整税率与法案、管理储备和签订合同。按供需与运输距离撮合，优先选择含运费与时间成本仍合算的货源。发运时卖方收货款，运费付给商队并退出七镇，双方平摊，奇数多出的 1 金由买方承担。贸易页可按月委托补货、出售和签约。公路每天 15 公里，顺流 30 公里，逆流 20 公里，装卸 2 天，每次水陆换装多 2 天，每 30 天向上取整为一个月。到货月初入库，终局在途保留。手动买入时 AI 至少保留目标仓位的 75%。AI 自动撮合时将货值每月 1% 计为等待成本，比较报价时使用，不另扣款。合同缺货或缺钱时按实际交付结算，当期未交量作废。</p>
+    <h3>军事</h3><p>兵营招募陆军，临水船坞招募水军。点地图上的营寨可查看兵力。遭劫按发货量损失一部分，余货延误一个月，货款和运费仍按原数支付。可按起讫城镇和线路护送沿途全部双向货物三个月。派 2 至 4 队攻寨，战胜后该寨控制的商路安全一年。双方都有伤亡。军费在发运前扣除。</p>
+    <h3>管理时间</h3><p>双箭头结算一个月。点击播放，1× 每秒最多一个月，8× 每秒最多 8 个月。各窗口默认在侧栏打开，点全屏可放大行情、账本和对比图。侧栏和下单不会暂停。打开对话框暂停，关闭后恢复原状态。空格播放或暂停，1–4 切换速度，句号单步，F 聚焦，B 建设，T 贸易，R 账本，M 世界地图，Esc 关闭。年末报告保存在报告页。每局最多 100 年。</p>
     <h3>土地与建筑</h3><p>从土地规划选择已开放的方格。点击试算可比较建造与维持现状的差异。贸易中的资源页列出各镇剩余矿藏、林木与可售库存。人口按月初历史峰值解锁外围土地。下单时立即扣镇库、木材和矿石，完工月起生效。施工期间旧设施照常运作。每个行业至少需要一座对应建筑，基础生产率为 60%，前四级累加地块贡献，此后按四倍平均地块质量加每级 5 点规模奖励（奖励最多 38 点）计算。每级每月维护费为基础造价除以 120 向下取整。铁矿、煤层按实际开采扣除，森林逐月恢复。住宅增加住房容量。月末有余房和净空岗、至少一月粮食、无民生短缺和负债时，吸引外地家庭迁入。</p>
     <h3>征税和幸福度</h3><p>政策页可以试算税率。施行后本月生效，3 个月后可再调。法案过了锁定期仍生效，直到废止。高税、短缺、欠债和住房压力降低幸福度。幸福度每增加 2 点，工作效率增加 1 个百分点。</p>
     <h3>人口和出生</h3><p>16 岁成年，60 岁退休，每月按月初年龄和对应的月死亡概率抽取自然死亡，120 岁必死。预期出生数 = 0.0046 × 人口 ×（1 − 人口 / 承载力）× 适龄人口比例修正 × 幸福度 / 70 × 法案修正。18–44 岁人口占比以 40.5% 为基准，修正上限 1.25。人口达到上限时停止出生，小数累计。</p>
-    <h3>交易与生产</h3><p>交易需点击确认，合同签约月算第一期，价格锁定。先分配工具、采集原料，再制具、织衣、铸器。每 40 人每月需粮 40 千克、木材 5 份、工具 1 件、衣物至少 4 件、煤炭 6 份、器皿至少 3 件，按物资向上取整。矿石和亚麻只投入加工或建设。每累计短缺 ${result.kgPerHungerDeath} 千克粮食额外死亡 1 人。这是游戏平衡参数，默认每人每月需粮 1 千克，全镇断粮一月约额外死亡 5%。工具耗尽可从市场补货。</p>
+    <h3>交易与生产</h3><p>手动交易需点击确认，合同签约月算第一期，价格锁定。先分配工具、采集原料，再制具、织衣、铸器。每 40 人每月需粮 40 千克、木材 5 份、工具 1 件、衣物至少 4 件、煤炭 6 份、器皿至少 3 件，按物资向上取整。矿石和亚麻只投入加工或建设。每累计短缺 ${result.kgPerHungerDeath} 千克粮食额外死亡 1 人。这是游戏平衡参数，默认每人每月需粮 1 千克，全镇断粮一月约额外死亡 5%。工具耗尽可从市场补货。</p>
     <p>全部空岗优先录用新成年人，再由失业者补位。择业权重为评分的平方。在职者不允许转职，缺料停工仍保留职业。岗位被撤销后，从下月开始以失业者身份重新求职。月初失业率每 1 个百分点扣 1 点幸福度，四舍五入。购买力提高后，衣物和器皿需求可额外增加 30%。每人公共开支 2 金，月初镇库超过 60,000 金的部分另收 1% 管理费，每缺 1 单位非粮消费品应急支出 10 金，欠款月息 1%（最高 3,000 金）。</p>`);break;
   }
 });

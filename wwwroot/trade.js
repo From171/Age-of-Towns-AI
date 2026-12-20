@@ -24,14 +24,15 @@ function routeBetween(a,b,via=0){return result.network.options[via][a][b]}
 function freight(route,item,n){
   return n?4+Math.ceil(route.rate*result.network.weights[item]*n/10000):0;
 }
-function routeLine(a,b,r,via=0){
+function share(fee,buy){return buy?Math.ceil(fee/2):Math.floor(fee/2)}
+function routeLine(a,b,r,via=0,shipped=false){
   const route=routeBetween(a,b,via);
   const stops=[a,...route.legs.map(id=>{
     const e=result.network.links[Math.abs(id)-1];return id>0?e.b:e.a;
   })];
   return stops.map(id=>r.world.towns[id].name).join(' → ')+' · '+
     [route.road?'陆路 '+route.road+' km':'',route.downstream?'顺流 '+route.downstream+' km':'',route.upstream?'逆流 '+route.upstream+' km':'',route.transfers?'换装 '+route.transfers+' 次':''].filter(Boolean).join(' + ')+
-    ' · '+route.days+' 天（'+route.months+' 个月）';
+    ' · '+route.days+' 天（'+route.months+' 个月）'+(!shipped&&unsafeLeg(route,r)!==undefined?' · 遭劫 '+r.world.defense.dangers[unsafeLeg(route,r)].lossPercent+'%，损失向上取整，余货延误 1 个月':'');
 }
 function requestsPage(r){
   const cards=r.world.requests.map(o=>{
@@ -39,7 +40,7 @@ function requestsPage(r){
     const status=requestState(r,o),n=Math.abs(d.quantity),overlap=d.months>1&&r.contracts.some(c=>c.item===i),
       ok=!overlap&&n<=tradeLimit(partner,i,buy,r.current);
     const from=buy?d.partner:0,to=buy?0:d.partner,path=routeBetween(from,to);
-    const fee=freight(path,i,n),cash=-d.quantity*o.price-(buy?fee:0);
+    const fee=freight(path,i,n),cash=-d.quantity*o.price-share(fee,buy);
     const wear=r.sectors.reduce((sum,s)=>sum+Math.ceil(s.workers/r.well.toolLife),0);
     const warning=status==='待回复'&&!buy&&i===3&&r.current.stock[i]-n<wear?
       '<p class="down">发货后工具不足，部分岗位可能停工。</p>':'';
@@ -48,13 +49,13 @@ function requestsPage(r){
       <button class="primary" data-accept="${o.id}" ${ok?'':'disabled'}>${ok?(d.months>1?'接受并签约':'接受并发货'):overlap?'已有同类合同':'库存或资金不足'}</button></div>`:'';
     return `<article class="request"><h3>${art(i)}${partner.name} · ${buy?'出售':'求购'}${names[i]}<small>${status}</small></h3>
       <p><b>${d.months>1?'锁价长约 · '+terms[d.months]+' · '+d.months+' 期':terms[1]}</b>　河谷镇${buy?'买入':'卖出'} ${fmt(n)} ${units[i]} × ${o.price} 金${d.months>1?' / 月':''}</p>
-      <p>${routeLine(from,to,r)}<br>首批到货 ${date(r.month+path.months)} · 每批运费 ${fee} 金（${buy?'我方':'对方'}承担）</p>
+      <p>${routeLine(from,to,r)}<br>首批到货 ${date(r.month+travelMonths(path,r))} · 每批运费 ${fee} 金（我方 ${share(fee,buy)} 金）</p>
       <p>本期收支 ${delta(cash)} 金${d.months>1?' · 足额合计 '+delta(cash*d.months)+' 金':''}</p>
       ${warning}<div class="hint">${names[i]}库存 ${fmt(r.current.stock[i])} ${units[i]} ${answer}</div></article>`;
   }).join('');
   return `<section class="card">${title('quill','贸易请求',monthPicker())}
-    <p>接受即发出首批货物，长约随后每月自动发货。买方发货时支付货款和运费。拒绝不扣款，未答复的请求在当月结算后自动失效。</p>
-    ${cards||'<p>本月没有新的贸易请求。</p>'}</section>`;
+    <p>接受即发出首批货物，长约随后每月自动发货。双方发货时平摊商队运费，奇数多出的 1 金由买方付。拒绝不扣款，未答复的请求在当月结算后自动失效。</p>
+    <div class="requestGrid">${cards||'<p>本月没有新的贸易请求。</p>'}</div></section>`;
 }
 function historyPage(current){
   const all=result.preview?[...result.ledger,current]:result.ledger;
@@ -64,25 +65,25 @@ function historyPage(current){
   const segment=result.network.links[link];
   const pair=tradeFilter.includes('-')?tradeFilter.split('-').map(Number):null;
   const selectedLabel=segment?towns[segment.a].name+' ↔ '+towns[segment.b].name+' · 途经':pair?towns[pair[0]].name+' → '+towns[pair[1]].name:tradeFilter==='all'?'全部商路':towns[+tradeFilter].name+'往来';
-  const menu=`<div class="filters"><select id="tradeMonth" aria-label="成交月份"><option value="-1">本月</option><option value="-2">建镇至今</option>
+  const menu=`<div class="filters"><select id="tradeMonth" aria-label="成交月份"><option value="-3">当前在途</option><option value="-1">本月发运</option><option value="-2">建镇至今</option>
     ${result.ledger.slice().reverse().map(r=>`<option value="${r.month}">${date(r.month)}</option>`).join('')}</select>
     <select id="tradeFilter" aria-label="交易范围"><option value="all">全部商路</option>
     ${towns.map(t=>`<option value="${t.id}">${t.name}往来</option>`).join('')}
     ${pair||segment?`<option value="${tradeFilter}">${selectedLabel}</option>`:''}</select>
     <select id="goodsFilter" aria-label="成交物资"><option value="-1">全部物资</option>
     ${names.slice(0,8).map((n,k)=>`<option value="${k}">${n}</option>`).join('')}</select></div>`;
-  const trades=rows.flatMap(r=>r.world.trades).filter(t=>
+  const trades=rows.flatMap(r=>tradeMonth===-3?r.world.inTransit:r.world.trades).filter(t=>
     (goodsFilter<0||goodsFilter===t.item)&&(segment?routeBetween(t.seller,t.buyer,t.strategy).legs.some(k=>Math.abs(k)===link+1):pair?t.seller===pair[0]&&t.buyer===pair[1]:
       tradeFilter==='all'||t.seller===+tradeFilter||t.buyer===+tradeFilter));
   const total=trades.reduce((a,t)=>a+t.value,0);
-  const net=trades.reduce((a,t)=>a+(!t.seller?t.value:!t.buyer?-t.value-t.freight:0),0);
-  const summary=stats([['成交笔数',fmt(trades.length)+' 笔','合同发运 '+trades.filter(t=>t.contract).length+' 笔'],
+  const net=trades.reduce((a,t)=>a+(!t.seller?t.value-t.sellerFee:!t.buyer?-t.value-t.buyerFee:0),0);
+  const summary=stats([[tradeMonth===-3?'在途笔数':'成交笔数',fmt(trades.length)+' 笔','合同发运 '+trades.filter(t=>t.contract).length+' 笔'],
       ['货款总额',fmt(total)+' 金','另付运费 '+fmt(trades.reduce((n,t)=>n+t.freight,0))+' 金'],['本镇净额',sign(net)+' 金','已扣本镇运费']]);
   const volumes=names.slice(0,8).map((name,i)=>{
-    const n=trades.reduce((v,t)=>v+(t.item===i?t.quantity:0),0);
+    const n=trades.reduce((v,t)=>v+(t.item===i?(tradeMonth===-3?t.delivered:t.quantity):0),0);
     return n?`<span>${art(i)}${name} ${fmt(n)} ${units[i]}</span>`:'';
   }).join('');
-  const routeSummary=segment?`<p>${segment.water?'水路':'陆路'} ${segment.km} km · 显示途经该段的双向发运，含中转。点击下方起讫城镇可筛选单向商路。</p>`:pair?'<p>买方承担运费，逐笔列出实际运输路径。</p>':'';
+  const routeSummary=segment?`<p>${segment.water?'水路':'陆路'} ${segment.km} km · 显示途经该段的双向发运，含中转。点击下方起讫城镇可筛选单向商路。 <button data-camp="${current.world.defense.dangers[link].camp}">查看辖区营寨 ›</button></p>`:pair?'<p>双方分担运费，逐笔列出实际运输路径。</p>':'';
   const size=40;
   tradeOffset=Math.max(0,Math.min(tradeOffset,Math.floor((trades.length-1)/size)*size));
   const pager=trades.length<=size?'':`<div class="hint"><button data-shift="-40" ${tradeOffset===0?'disabled':''}>‹ 上一页</button>
@@ -90,19 +91,19 @@ function historyPage(current){
     <button data-shift="40" ${tradeOffset+size>=trades.length?'disabled':''}>下一页 ›</button></div>`;
   const items=trades.slice(tradeOffset,tradeOffset+size).map(t=>`<div class="pact"><button data-trades="${t.seller}-${t.buyer}" data-index="${tradeMonth}">${art(t.item)}${towns[t.seller].name} → ${towns[t.buyer].name}</button>
     <span>${names[t.item]} ${fmt(t.quantity)} ${units[t.item]} × ${t.price} 金</span>
-    <b>${fmt(t.value)} 金</b><small>${t.request?'应邀 · ':''}${t.contract?'合同':'现货'} · 运费 ${t.freight} 金 · ${strategyNames[t.strategy]} · ${routeLine(t.seller,t.buyer,current,t.strategy)}<br>${date(t.depart)} 发 → ${date(t.arrival)} 到</small></div>`).join('');
-  const storage=rows.length===1&&['all','0'].includes(tradeFilter)?rows[0].orders.deals.filter(d=>!d.months&&(goodsFilter<0||goodsFilter===d.item)).map(d=>
+    <b>${fmt(t.value)} 金</b><small>${t.delegated?'委托 · ':t.request?'应邀 · ':''}${t.contract?'合同':'现货'} · 运费 ${t.freight} 金（卖 ${t.sellerFee} / 买 ${t.buyerFee}） · ${strategyNames[t.strategy]} · ${routeLine(t.seller,t.buyer,current,t.strategy,true)} ${incident(t)}<br>${date(t.depart)} 发 → ${t.delivered?date(t.arrival)+' 到':'全损'} ${t.lost?`<button data-patrol-path="${t.seller},${t.buyer},${t.strategy}">查看整线护送 ›</button>`:''}</small></div>`).join('');
+  const storage=tradeMonth!==-3&&rows.length===1&&['all','0'].includes(tradeFilter)?rows[0].orders.deals.filter(d=>!d.months&&(goodsFilter<0||goodsFilter===d.item)).map(d=>
     `<p>${names[d.item]} · ${d.quantity>0?'封存':'提取'} ${fmt(Math.abs(d.quantity))} ${units[d.item]}</p>`).join(''):'';
-  return `<section class="card">${title('route',selectedLabel,pair||segment?'<button data-trades="all">全部商路</button>':'')}
+  return `<section class="card">${title('route',selectedLabel,pair||segment?`<button data-trades="all" data-index="${tradeMonth}">全部商路</button>`:'')}
     ${menu}${routeSummary}${summary}<div class="volumes">${volumes}</div>
     ${pager}${items||'<p>所选条件下没有成交记录。</p>'}${pager}
     ${storage?'<h3>本镇调库</h3>'+storage:''}</section>`;
 }
 function cargoPage(row){
   function list(ships){
-    return ships.map(t=>`<div class="pact"><b>${art(t.item)}${names[t.item]} ${t.quantity} ${units[t.item]}</b>
-      <span>${fmt(t.value)} 金 + 运费 ${t.freight} 金</span>
-      <small>${routeLine(t.seller,t.buyer,row,t.strategy)}<br>${date(t.depart)} 发 → ${date(t.arrival)} 到</small></div>`).join('')||'<p>暂无货物。</p>';
+    return ships.map(t=>`<div class="pact"><b>${art(t.item)}${names[t.item]} 实运 ${t.delivered} ${units[t.item]}</b>
+      <span>${fmt(t.value)} 金 + 运费 ${t.freight} 金（卖 ${t.sellerFee} / 买 ${t.buyerFee}）</span>
+      <small>${routeLine(t.seller,t.buyer,row,t.strategy,true)} ${incident(t)}<br>${date(t.depart)} 发 → ${t.delivered?date(t.arrival)+' 到':'全损'} ${t.lost?`<button data-patrol-path="${t.seller},${t.buyer},${t.strategy}">查看整线护送 ›</button>`:''}</small></div>`).join('')||'<p>暂无货物。</p>';
   }
   const local=t=>!t.seller||!t.buyer;
   return `<section class="card">${title('route','本镇运输',monthPicker())}
@@ -135,10 +136,24 @@ function resourcesPage(r){
         <div class="sources">${sellers.map(t=>`<button data-source="${i}" data-origin="${t.id}" ${result.preview?'':'disabled'}>${t.name} ${fmt(t.supply[i])} ›</button>`).join('')||'<small>暂无可售余量</small>'}</div></div>`;
     }).join('')}</section>`;
 }
+function stewardPanel(r){
+  const enabled=r.world.delegating,oneshot=r.orders.steward===1;
+  const arranged=r.world.trades.filter(t=>t.delegated);
+  const net=arranged.reduce((n,t)=>n+(t.seller===0?t.value-t.sellerFee:-t.value-t.buyerFee),0);
+  return `<section class="card steward">${title('quill','贸易委托',`<span>${enabled?'每月自动签约':oneshot?'仅本月代办':'手动经营'}</span>`)}
+    <div class="hint"><span>本月委托发运 <b>${arranged.length} 笔</b>　净额 ${delta(net)} 金</span>
+    <div class="chips">${!enabled&&!oneshot?'<button data-steward="1">代办本月</button>':''}
+    ${enabled||oneshot?'<button data-steward="0">停止委托</button>':''}
+    ${enabled?'':'<button data-steward="2">每月自动签约</button>'}</div></div>
+    <details ${arranged.length&&(tradeView!=='orders'||r.orders.steward)?'open':''}><summary>查看委托规则与货单</summary>
+    <p>按缺口补货、出售盈余，比较含本方运费的报价。每种物资最多新开一单，满 24 单位且无需急补时优先签半年约。手动订单优先，跳过已拒绝的伙伴。保留工程款、材料与目标库存，采购预留 6,000 金。停止委托后继续履行已结算月份签下的合同。</p>
+    ${arranged.map(t=>`<div class="autoLine"><b>${mapData.towns[t.seller||t.buyer].name}</b> ${t.buyer===0?'购入':'售出'}${names[t.item]} ${t.quantity} ${units[t.item]}　${t.contract?'半年约':'现货'}　${delta(t.seller===0?t.value-t.sellerFee:-t.value-t.buyerFee)} 金　${t.delivered?date(t.arrival)+' 到':'全损'} ${incident(t)}</div>`).join('')||'<p>本月暂无符合条件的委托交易。</p>'}</details></section>`;
+}
 function tradePanel(r){
   const count=pendingRequests(r).length;
   const row=result.ledger[tradeMonth]||r;
   return tabs('tradeview',[['orders','下单'],['requests','请求'+(count?' '+count:'')],['prices','行情'],['contracts','合同'],['cargo','运输'],['regions','资源'],['history','成交明细']].filter(([v])=>!game.watch||!['orders','requests'].includes(v)),tradeView)+
+    (!game.watch&&result.preview&&row===r&&['orders','requests','contracts'].includes(tradeView)?stewardPanel(r):'')+
     (tradeView==='prices'?priceComparison(r):tradeView==='regions'?resourcesPage(r):tradeView==='orders'?market(r):tradeView==='requests'?requestsPage(row):
       tradeView==='cargo'?cargoPage(row):tradeView==='contracts'?`<section class="card">${title('book','河谷镇合同',monthPicker())}
       ${agreements(row)||'<p>当月没有执行中的合同。</p>'}<p>当月交易净额 ${delta(row.account.money.trade-row.account.money.freight)} 金</p></section>`:historyPage(r));
@@ -160,6 +175,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('click',e=>{
   const d=e.target.closest('button')?.dataset;
   if(!d||busy||!result)return;
+  if(d.steward!==undefined){submit({steward:+d.steward},['已停止委托','已代办本月贸易','每月自动签约已开启'][+d.steward]);return}
   if(d.shift){tradeOffset+=+d.shift;render();$('#scrollPane').scrollTop=0;return}
   if(d.trades){openTrade('history',d.trades,d.index===undefined?-1:+d.index);return}
   if(d.tradeview){openTrade(d.tradeview);return}
@@ -176,7 +192,7 @@ function tradeLimit(t,i,buy,now,via=0){
   let lo=0,hi=buy?t.supply[i]:Math.min(t.demand[i],now.stock[i]);
   while(lo<hi){
     const n=Math.ceil((lo+hi)/2);
-    if(n*price+freight(route,i,n)<=cash)lo=n;else hi=n-1;
+    if(n*price+share(freight(route,i,n),true)<=cash)lo=n;else hi=n-1;
   }
   return lo;
 }
@@ -209,14 +225,14 @@ function market(r){
       return `<button data-counter="${other.id}" aria-pressed="${other===t}">
         <b>${other.name}</b><span>${buy?other.ask[i]:other.bid[i]} 金</span>
         <small>可${buy?'买':'卖'} ${fmt(max)} ${units[i]}</small></button>`;
-    }).join('')}</div><p>${t.name} · 可供 ${fmt(t.supply[i])}，求购 ${fmt(t.demand[i])}，镇库 ${fmt(t.gold)} 金。货价不含运费。<br>${routeLine(buy?t.id:0,buy?0:t.id,r,strategy)} · 首批 ${date(r.month+routeBetween(buy?t.id:0,buy?0:t.id,strategy).months)} 到货。</p>${routingChoices(t,i,buy)}${priceHistory(t,i,buy)}`}
+    }).join('')}</div><p>${t.name} · 可供 ${fmt(t.supply[i])}，求购 ${fmt(t.demand[i])}，镇库 ${fmt(t.gold)} 金。货价不含运费。<br>${routeLine(buy?t.id:0,buy?0:t.id,r,strategy)} · 首批 ${date(r.month+travelMonths(routeBetween(buy?t.id:0,buy?0:t.id,strategy),r))} 到货。 <button data-patrol-path="${buy?t.id:0},${buy?0:t.id},${strategy}">查看整线护送 ›</button></p>${routingChoices(t,i,buy)}${priceHistory(t,i,buy)}`}
     ${active&&!store?`<p>${names[i]}已有合同，本月只可追加现货。</p>`:''}
     ${result.preview?`<div class="dealrow">${stepper('qty',names[i]+'数量',1,100000,'数量（'+units[i]+'）')}
     ${store?'':`<label>期限 <select class="term" aria-label="期限">${Object.entries(terms).filter(([n])=>+n===1||(!active&&+n<=result.limit-r.month)).map(([n,label])=>`<option value="${n}">${label}</option>`).join('')}</select></label>`}</div>
     <div class="chips quick">${[25,50,75,100].map(n=>`<button data-percent="${n}">${n===100?'MAX':n+'%'}</button>`).join('')}<span class="maxQty"></span></div>
     <div class="dealrow"><span class="price"></span><button class="primary" data-action="deal" disabled>确认交易</button></div>`:'<p>本局已结束。</p>'}
     </div>
-    <p>发货时付款，货到后才能使用。每批买方付 4 金起运费，另加（陆路公里 × 3 + 顺流公里 + 逆流公里 × 2 + 换装次数 × 30）× ${names[i]}货重系数 ${result.network.weights[i]} × 数量 ÷ 10,000，向上取整。每半年为一档，最长两年，锁价并固定商路，每月发运一次，签约月为首期。每月先履行旧约，再由各镇自购，最后执行本镇新订单。</p></section>`;
+    <p>发货时付款，货到后才能使用。运费付给商队并退出七镇，双方平摊，奇数多出的 1 金由买方付。每批 4 金起运费，另加（陆路公里 × 3 + 顺流公里 + 逆流公里 × 2 + 换装次数 × 30）× ${names[i]}货重系数 ${result.network.weights[i]} × 数量 ÷ 10,000，向上取整。每半年为一档，最长两年，锁价并固定商路，每月发运一次，签约月为首期。每月先履行旧约，再由各镇自购，最后执行本镇新订单。</p></section>`;
 }
 function priceDeal(card){
   const r=result.preview;if(!r)return;
@@ -233,14 +249,18 @@ function priceDeal(card){
   card.querySelectorAll('[data-percent]').forEach(b=>b.disabled=!max);
   for(const el of card.querySelectorAll('[data-via]')){
     const route=routeBetween(buy?t.id:0,buy?0:t.id,+el.dataset.via);
-    el.querySelector('small').textContent=freight(route,i,Math.max(1,Math.trunc(n)))+' 金 / 批';
+    el.querySelector('small').textContent='我方 '+share(freight(route,i,Math.max(1,Math.trunc(n))),buy)+' 金 / 批'+(unsafeLeg(route,r)!==undefined?' · 遇袭 +1 月':'');
   }
   if(term&&!terms[months]){price.textContent='请选择可用期限';return}
   if(!max){price.textContent=term?'双方资金、需求或存量不足':'没有可调拨的库存';return}
   if(!Number.isInteger(n)||n<1||n>max){price.textContent='数量须为 1 至 '+fmt(max)+' 的整数';return}
-  const fee=freight(routeBetween(buy?t.id:0,buy?0:t.id,strategy),i,n),cash=-q*(buy?t.ask[i]:t.bid[i])-(buy?fee:0);
+  const fee=freight(routeBetween(buy?t.id:0,buy?0:t.id,strategy),i,n),cash=-q*(buy?t.ask[i]:t.bid[i])-share(fee,buy);
   price.textContent=!term?fmt(n)+' '+units[i]:(months>1?'每期 ':'本次 ')+sign(cash)+' 金'+(months>1?' · 足额合计 '+sign(cash*months)+' 金':'');
-  if(term)price.textContent+=' · '+(buy?'含运费 ':'对方付运费 ')+fee+' 金 / 批';
+  if(term)price.textContent+=' · 我方运费 '+share(fee,buy)+' / 共 '+fee+' 金';
+  if(term){
+    const leg=unsafeLeg(routeBetween(buy?t.id:0,buy?0:t.id,strategy),r);
+    if(leg!==undefined)price.textContent+=' · 预计被劫 '+Math.ceil(n*r.world.defense.dangers[leg].lossPercent/100)+units[i];
+  }
   btn.disabled=false;
   return {item:i,quantity:q,months,partner:term?tradePartner:0,strategy:term?strategy:0};
 }

@@ -94,6 +94,15 @@ public record Endowment(int Iron,int Coal,int Timber,int TimberMax,int IronMax,i
         int wood=plots.Sum(t=>t.Trees)*380;
         return new(iron,coal,wood,wood,iron,coal);
     }
+    public int[] Depleted(Market.Sector[] production)
+    {
+        List<int> items=[];
+        if(Iron>0 && production[1].Production==Iron)items.Add(1);
+        if(Coal>0 && production[6].Production==Coal)items.Add(6);
+        // 当月采尽，月底的再生量仍可在下月使用。
+        if(Timber>0 && production[2].Production==Timber && Timber>Regrowth)items.Add(2);
+        return items.ToArray();
+    }
     public int MonthlyGrowth(bool nursery)=>TimberMax/(nursery?18:42);
     public Endowment Harvest(Market.Sector[] sectors,bool nursery)
     {

@@ -1,6 +1,6 @@
 namespace TownAI;
 
-// 地块与月份从 0 开始。类型 0..7 与行业顺序一致，8 为住宅，9 为镇公所，-1 为空地。
+// 地块与月份从 0 开始。类型 0..7 与行业顺序一致，8 为住宅，9 为镇公所，10 建工所，11 兵营，12 船坞，-1 为空地。
 public record BuildOrder(int Plot, int Kind);
 public record Blueprint(string Name, int Gold, int Wood, int Ore, int Months, int Jobs=0);
 public record Project(int Plot, int Kind, int Level, int Start, int Finish, int Gold, int Wood, int Ore);
@@ -30,7 +30,8 @@ public sealed class Land
         new("伐木场",700,25,10,2,23), new("工具坊",1500,60,50,3,29),
         new("亚麻田",550,25,0,2,18), new("织衣坊",950,45,10,2,18),
         new("煤矿",1100,50,15,3,21), new("铸器坊",1250,50,30,3,16),
-        new("住宅",900,50,10,2), new("拆除",150,0,0,1), new("建工所",1800,90,40,3)
+        new("住宅",900,50,10,2), new("拆除",150,0,0,1), new("建工所",1800,90,40,3),
+        new("兵营",1440,65,30,3),new("船坞",1920,90,35,3)
     ];
     readonly Plot[] plots;
     readonly List<Project> projects=[];
@@ -97,6 +98,7 @@ public sealed class Land
     }
 
     public IEnumerable<Plot> Available=>plots.Where(t=>t.Unlock<=peak && !projects.Any(p=>p.Plot==t.Id));
+    public int Capacity(int kind)=>plots.Where(t=>t.Kind==kind).Sum(t=>t.Level)*2;
     public bool UnderConstruction=>projects.Count>0;
     public static Blueprint Plan(int kind)=>Plans[kind<0?9:kind];
 
@@ -120,7 +122,7 @@ public sealed class Land
         foreach(var t in plots)if(t.Kind>=0&&t.Kind<=Market.Count)levels[t.Kind]+=t.Level;
         int[] productivity=effects[..Market.Count].Select((v,k)=>v==0?0:60+
             (levels[k]<=4?v:4*v/levels[k]+Math.Min(38,(levels[k]-4)*5))).ToArray();
-        int maintenance=levels.Select((n,k)=>n*(Plans[k].Gold/120)).Sum()+plots.Where(t=>t.Kind==10).Sum(t=>t.Level)*15;
+        int maintenance=levels.Select((n,k)=>n*(Plans[k].Gold/120)).Sum()+plots.Where(t=>t.Kind>=10).Sum(t=>t.Level*(Plans[t.Kind].Gold/120));
         var jobs=Enumerable.Range(0,Market.Count).Select(i=>Plans[i].Jobs*plots.Where(t=>t.Kind==i).Sum(t=>t.Level)).ToArray();
         return new(plots.Count(t=>t.Unlock<=peak),jobs,productivity,effects[Market.Count],started,finished,maintenance,resources);
     }
@@ -131,7 +133,7 @@ public sealed class Land
     Construction Schedule(int month)
     {
         var offices=plots.Where(t=>t.Kind==10).ToDictionary(t=>t.Id,t=>t.Level);
-        int Speed()=>100+25*offices.Values.DefaultIfEmpty().Max();
+        int Speed()=>60+20*offices.Values.DefaultIfEmpty().Max();
         int slots=2+offices.Count,grade=offices.Values.DefaultIfEmpty().Max(),speed=Speed();
         int next=projects.Count==0?month:Math.Max(month,projects[^1].Start);
         int pending=projects.Count;
@@ -154,20 +156,20 @@ public sealed class Land
         var started=new List<Project>();
         foreach(var order in orders)
         {
-            if(order is null || order.Plot<0 || order.Plot>=plots.Length || order.Kind is <-1 or 9 or >10)
+            if(order is null || order.Plot<0 || order.Plot>=plots.Length || order.Kind is <-1 or 9 or >12)
                 throw new ArgumentException("无效的地块或建筑。");
             var tile=plots[order.Plot];
             int kind=order.Kind;
             if(tile.Unlock>peak || tile.Kind==9 || projects.Any(p=>p.Plot==tile.Id))
                 throw new ArgumentException("地块未开放、已占用或正在施工。");
-            if(kind==-1 ? tile.Kind<0 : (tile.Kind>=0 && tile.Kind!=kind) || tile.Level>=MaxLevel || kind!=10 && tile.Yield[kind]==0)
+            if(kind==-1 ? tile.Kind<0 : (tile.Kind>=0 && tile.Kind!=kind) || tile.Level>=MaxLevel || kind<10 && tile.Yield[kind]==0 || kind==12 && !tile.Water)
                 throw new ArgumentException("地块资源或建筑等级不满足要求。");
             if(kind==1 && resources.Iron==0 || kind==6 && resources.Coal==0)
                 throw new ArgumentException("当地矿藏已枯竭。");
             var plan=Plans[kind<0?9:kind];
             int level=kind<0?0:tile.Level+1, factor=Math.Max(1,level);
             var schedule=Schedule(month);
-            int finish=schedule.NextStart+Math.Max(1,(plan.Months+factor-1)*100/schedule.NextSpeed);
+            int finish=schedule.NextStart+(kind<0?1:((plan.Months+factor-1)*100+schedule.NextSpeed-1)/schedule.NextSpeed);
             if(finish>=Town.Limit)throw new ArgumentException("剩余月份不足以完工。");
             var job=new Project(tile.Id,kind,level,schedule.NextStart,finish,plan.Gold*factor,plan.Wood*factor,plan.Ore*factor);
             projects.Add(job);

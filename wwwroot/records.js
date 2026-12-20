@@ -5,9 +5,10 @@ function agreements(r){
   if(!r.contracts.length)return '';
   return `<h3>供应合同</h3>${r.contracts.map(c=>{
     const i=c.item,due=c.end-r.month;
+    const ship=r.world.trades.find(t=>t.contract&&t.item===i&&t.buyer===(c.quantity>0?0:c.partner)&&t.seller===(c.quantity>0?c.partner:0)&&t.request===c.request);
     return `<div class="pact"><div>${art(i)}<b>${r.world.towns[c.partner].name} · ${names[i]} · ${c.quantity>0?'买入':'卖出'}</b>　${terms[c.end-c.start+1]} · ${strategyNames[c.strategy]} · 每月 ${fmt(Math.abs(c.quantity))} ${units[i]} × ${c.price} 金</div>
       <span>${date(c.start)} 至 ${date(c.end)}　·　第 ${r.month-c.start+1} / ${c.end-c.start+1} 期</span>
-      <span>${c.request?"应邀 · ":""}货款 ${delta(-c.paid)} 金 · 我方运费 ${c.quantity>0?freight(routeBetween(c.partner,0,c.strategy),i,c.filled):0} 金 · ${c.filled?date(r.month+routeBetween(c.quantity>0?c.partner:0,c.quantity>0?0:c.partner,c.strategy).months)+" 到货":"未发运"} · ${due?'余 '+due+' 期':'本期结清'}</span></div>
+      <span>${c.delegated?"委托 · ":c.request?"应邀 · ":""}货款 ${delta(-c.paid)} 金 · 我方运费 ${ship?(c.quantity>0?ship.buyerFee:ship.sellerFee):0} 金 · ${ship?(ship.delivered?date(ship.arrival)+" 到货 ":"全损 ")+incident(ship):"未发运"} · ${due?'余 '+due+' 期':'本期结清'}</span></div>
       ${c.quantity!==c.filled?`<p class="down">本期实交 ${Math.abs(c.filled)} ${units[i]}，未交 ${Math.abs(c.quantity-c.filled)} ${units[i]}，仅按实交量结算。</p>`:''}`;
   }).join('')}<p>每种物资限一份合同，每期最多 5,000 单位。缺货或资金不足时按实交量收付，未交部分不顺延。</p>`;
 }
@@ -51,36 +52,6 @@ function summaryFacts(s){
 function annualLetter(s){
   modal('第 '+(s.from/12+1)+' 年 · 年报送达',summaryFacts(s)+`<p>本年迁入 ${s.arrivals} 人，出生 ${s.born} 人，成年 ${s.adults} 人，退休 ${s.retired} 人。农业生产 ${fmt(s.goods[0].made)} 千克，粮食消费 ${fmt(s.goods[0].used)} 千克。</p><button data-report="year">查阅年报 ${icon('right')}</button>`);
 }
-function reports(){
-  const {ledger,years,lifetime}=result;
-  const menu=tabs('report',[['month','月报'],['year','年报'],['all','建镇至今']],reportType);
-  if(reportType==='month'||!lifetime)return menu+book();
-  const ix=reportYear<0?years.length-1:reportYear;
-  const all=reportType==='all',s=all?lifetime:years[ix];
-  const select=all?'':periodPicker(s.from,false);
-  const death=(a,b)=>s.deathsByAge.slice(a,b).reduce((n,x)=>n+x,0);
-  const closing=ledger[s.to].after;
-  const period=all?years:ledger.slice(s.from,s.to+1);
-  return menu+`<section class="card">${title('chart',all?'建镇至今':'年度报告',all?'':`<span>第 ${ix+1} 年${s.to-s.from<11?' · 进行中':''}</span>`)}${select}
-  <p>${date(s.from)} 至 ${date(s.to)} · 平均幸福度 ${fmt(s.happiness)} · 仅统计已结算月份</p>${summaryFacts(s)}</section>
-  ${all?'':trend(period,true)+rankings(period)}
-  <section class="card">${title('scale','生产、消费与贸易')}
-  <div class="scroll"><table><thead><tr><th>物资</th><th>期初</th><th>生产</th><th>生产耗用</th><th>建设耗用</th><th>居民消费</th><th>缺口</th><th>到货</th><th>发运</th><th>期末在途</th><th>运费</th><th>净封存</th><th>期末</th><th>储备</th><th>交易收支</th></tr></thead><tbody>
-  ${s.goods.map((g,i)=>`<tr><td>${art(i)}${names[i]}</td>${[g.start,g.made,g.input,g.construction,g.used,g.lack,g.received,g.sent,g.inTransit,g.freight,g.store,g.end,g.stored].map(x=>`<td>${fmt(x)}</td>`).join('')}<td>${delta(-g.paid)}</td></tr>`).join('')}</tbody></table></div>
-  <p>合同收入 ${fmt(s.contractIncome)} 金 · 合同支出 ${fmt(s.contractExpense)} 金 · 现货货款 ${delta(s.money.trade-s.contractIncome+s.contractExpense)} 金</p></section>
-  <div class="layout"><section class="card">${title('people','人口与年龄')}
-  <div class="entries"><div>迁入 / 出生 / 成年 / 退休<b>${s.arrivals} / ${s.born} / ${s.adults} / ${s.retired}</b></div>
-  <div>自然死亡 · 儿童 / 劳动 / 老人<b>${death(0,16)} / ${death(16,60)} / ${death(60,120)}</b></div>
-  <div>期末 · 儿童 / 劳动 / 老人<b>${closing.children} / ${closing.working} / ${closing.elderly}</b></div>
-  <div>期末失业人数 / 失业率<b>${closing.unemployed} 人 / ${fmt(closing.unemploymentRate)}%</b></div>
-  <div>期末总人口<b>${fmt(closing.total)} 人</b></div></div></section>
-  <section class="card">${title('policy','财政收支')}${moneyTable({account:s}).replace('月初','期初').replace('月末','期末')}</section></div>
-  <section class="card">${title('book',all?'历年对比':'逐月对比')}<div class="scroll"><table><thead><tr><th>日期</th><th>期末人口</th><th>迁入</th><th>出生</th><th>自然死亡</th><th>饥荒死亡</th><th>余粮</th><th>财政净变</th></tr></thead>
-    <tbody>${period.map(y=>{
-      const c=all?y:y.changes,b=all?y.money:y.account.money;
-      return `<tr><td><button data-period="${all?y.from/12:y.month}">${all?'第 '+(y.from/12+1)+' 年':date(y.month)} ${icon('right')}</button></td><td>${(all?ledger[y.to]:y).after.total}</td><td>${all?y.arrivals:y.development.arrivals}</td><td>${c.born}</td><td>${c.natural}</td><td>${all?y.hunger:y.hungerDeaths}</td><td>${fmt((all?y.goods:y.account.goods)[0].end)}</td><td>${delta(b.end-b.start)}</td></tr>`;
-    }).join('')}</tbody></table></div></section>`;
-}
 document.addEventListener('change',e=>{
   if(e.target.id==='census'){populationMonth=+e.target.value;render()}
 });
@@ -88,16 +59,4 @@ document.addEventListener('click',e=>{
   const btn=e.target.closest('button');if(!btn)return;
   const d=btn.dataset;
   if(d.age!==undefined){ageGroup=+d.age;render()}
-  if(d.report){
-    if($('dialog').open){$('dialog').close();reportYear=-1}
-    navigate("book",d.report);
-  }
-  if(d.period!==undefined){
-    if(reportType==='all'){
-      reportType='year';showMonth(result.years[+d.period].to);
-    }else{
-      reportType='month';showMonth(+d.period);
-    }
-    $('#scrollPane').scrollTop=0;
-  }
 });

@@ -111,10 +111,6 @@ function paintAtlas(canvas,towns,network){
   }
   for(const [w,color] of [[37,'#47614377'],[31,'#8c8a59'],[27,'#eed695'],[23,'#49909a'],[19,'#74bec2'],[12,'#4c9eaf']])line(river,color,w*.32);
   c.setLineDash([6,14,17,20]);line(river,'#c1eae3a1',1.6);c.setLineDash([]);
-  for(const e of network.links.filter(e=>!e.water)){
-    for(const [w,color] of [[11,'#63543166'],[8,'#926338'],[5.5,'#efcf8a']])line(e.points,color,w*.42);
-    c.setLineDash([3,7]);line(e.points,'#a57a49',.65);c.setLineDash([]);
-  }
   // 河口在海岸处汇入海面。
   c.save();
   c.beginPath();for(const p of shore)c.lineTo(...p);

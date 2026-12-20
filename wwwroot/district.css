@@ -136,7 +136,6 @@
 .migration small{font-size:12px}
 .sparkbars{height:40px;display:flex;gap:4px;align-items:flex-end;margin-top:6px}
 .sparkbars i{width:9px;border-radius:2px;background:#a3caae}
-.sparkbars i:last-child{background:#ffe19d}
 .deposit{font-size:13px;margin-top:13px;padding-top:9px;border-top:1px solid #ddd6bb}
 .deposit .art{width:23px;height:23px;vertical-align:middle;margin-right:6px}
 .deposit .meter{margin:6px 0;height:6px}

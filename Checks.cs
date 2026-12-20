@@ -25,10 +25,10 @@ static class Checks
         var normal=Orders.Default;
         var office=new Land(171);
         var scheduled=office.Begin(0,1200,[new(Tile(0),10),new(Tile(1),8),new(Tile(2),8),new(Tile(3),8)]).Started;
-        Verify(scheduled.Select(p=>p.Start).SequenceEqual(new[]{0,0,2,3}) && scheduled[3].Finish==4,"建工所与排队工期");
-        for(int m=1;m<=4;m++)office.Begin(m,1200,[]);
-        var parallel=office.Start(4,[new(Tile(4),0),new(Tile(5),0),new(Tile(6),0)]);
-        Verify(parallel.All(p=>p.Start==4 && p.Finish==5),"建工所扩容提速");
+        Verify(scheduled.Select(p=>p.Start).SequenceEqual(new[]{0,0,4,5}) && scheduled[3].Finish==8,"建工所与排队工期");
+        for(int m=1;m<=8;m++)office.Begin(m,1200,[]);
+        var parallel=office.Start(8,[new(Tile(4),0),new(Tile(5),0),new(Tile(6),0)]);
+        Verify(parallel.All(p=>p.Start==8 && p.Finish==11),"建工所扩容提速");
         var start=Build(16,0);
         var map=new Land(1);
         Verify(map.Begin(0,1200,[]).Size==49 && map.Begin(1,1210,[]).Size==50 &&
@@ -38,7 +38,7 @@ static class Checks
         Rejected(()=>First(Build(24,-1)));
         Rejected(()=>new Simulation([start],start).Replay());
         Rejected(()=>First(start with { Deals=[new(2,540,0)] }));
-        var result=new Simulation([start,normal],normal).Replay();
+        var result=new Simulation([start,normal,normal,normal],normal).Replay();
         TownMap[] maps=[result.Map,..result.Others];
         Verify(maps.Select(m=>m.Side).Distinct().Count()==7 && maps.All(m=>m.Plots.Length==m.Side*m.Side),"七镇地界");
         foreach(var town in result.Preview!.World.Towns)
@@ -59,11 +59,11 @@ static class Checks
                result.Lifetime.Goods[2].Construction==30,"建设扣费与交易分账");
         Verify(a.Land.Jobs[0]==200 && result.Ledger[1].Land.Jobs[0]==200 && c.Land.Jobs[0]==250 &&
                c.Land.Productivity[0]==116 && c.Land.Finished.Length==1 && c.Changes.Chosen[0]<=c.Changes.Openings[0],"完工月岗位和临水肥力");
-        var mine=new Simulation([Build(18,1),normal,normal],normal).Replay().Preview!;
+        var mine=new Simulation([Build(18,1),normal,normal,normal,normal],normal).Replay().Preview!;
         Verify(mine.Land.Productivity[1]==114 && mine.Land.Jobs[1]==100,"富矿开采");
-        var house=new Simulation([Build(27,8),normal],normal).Replay().Preview!;
+        var house=new Simulation([Build(27,8),normal,normal,normal],normal).Replay().Preview!;
         Verify(house.Well.Capacity==2600,"住宅影响承载力");
-        var upgrade=new Simulation([Build(23,0),normal,normal,normal],normal).Replay().Preview!;
+        var upgrade=new Simulation([Build(23,0),normal,normal,normal,normal,normal,normal],normal).Replay().Preview!;
         Verify(upgrade.Land.Jobs[0]==250 && upgrade.Land.Productivity[0]==105,"升级");
         var closed=new Simulation([normal with {Builds=[new(Tile(31),-1),new(Tile(38),-1)]},normal],normal).Replay();
         var loss=closed.Ledger[1];
@@ -167,7 +167,7 @@ static class Checks
         var idle=new Simulation(orders,blank).Replay();
         orders[0]=blank with {Builds=[project]};
         var farm=new Simulation(orders,blank).Replay();
-        Verify(prediction.Jobs==50 && prediction.Arrivals>0 && prediction.Delay==2 &&
+        Verify(prediction.Jobs==50 && prediction.Arrivals>0 && prediction.Delay==4 &&
             prediction.Net==farm.Lifetime!.Money.End-idle.Lifetime!.Money.End &&
             prediction.Population==farm.Ledger[^1].After.Total-idle.Ledger[^1].After.Total &&
             prediction.Arrivals==farm.Lifetime.Arrivals-idle.Lifetime.Arrivals,"建设试算与实际对账");
@@ -180,6 +180,8 @@ static class Checks
         var exhausted=original.Preview!.Sectors.Select(s=>s with {Production=0}).ToArray();
         exhausted[1]=exhausted[1] with {Production=full.Iron};
         exhausted[6]=exhausted[6] with {Production=full.Coal};
+        Verify(full.Depleted(exhausted).SequenceEqual(new[]{1,6}) && empty.Depleted(exhausted).Length==0,
+            "只提示本月首次采尽的矿藏");
         depleted.Harvest(exhausted,false);
         foreach(var tile in depleted.Available.Where(p=>p.Kind is 1 or 6))
             Rejected(()=>depleted.Start(1,[new(tile.Id,tile.Kind)]));
@@ -190,9 +192,87 @@ static class Checks
         Rejected(()=>new Simulation(Enumerable.Repeat(blank,Town.Limit+1).ToArray(),blank).Replay());
     }
 
+    static void CheckDefenseAndDelegation()
+    {
+        var blank=Orders.Default;
+        Orders CommandOrder(params Command[] commands)=>blank with {Commands=commands};
+        Rejected(()=>First(CommandOrder(new Command("hire",0))));
+        Rejected(()=>First(CommandOrder(new Command("escort",99))));
+        Rejected(()=>First(Build(0,12)));
+        Rejected(()=>new Simulation([],blank with {Steward=2},Watch:true).Replay());
+        var build=blank with {Builds=[new(Tile(0),11),new(Tile(16),12)]};
+        var orders=Enumerable.Repeat(blank,9).ToArray();
+        orders[0]=build;
+        var first=new Simulation(orders[..5],blank).Replay();
+        Verify(first.Preview!.World.Defense.Capacity.SequenceEqual(new[]{2,2}),"兵营、船坞完工提供驻地");
+        // 第 10 月（下标 9），金穗镇顺流至河谷镇的第 7 号水路遭遇海盗。
+        var ship=Trade(new Deal(0,100,1,1));
+        var cache=new Playback();
+        var baseGame=new Simulation(orders,ship);
+        var raid=cache.Run(baseGame).Preview!;
+        var delayed=raid.World.Trades.Single(t=>t.Buyer==0);
+        Verify(delayed.Ambush==7 && delayed.Arrival==11 && delayed.Lost==14 && delayed.Delivered==86 && raid.Current.Transit[0]==86,"海盗劫货并延误一月");
+        var escort=ship with {Commands=[new("hire",1),new("escort",7)]};
+        var guarded=cache.Run(baseGame with {Draft=escort}).Preview!;
+        Verify(guarded.World.Defense.Dangers[7].NextRaid==14 && raid.World.Defense.Dangers[7].NextRaid==9,
+            "海盗下次袭击受本期护送影响");
+        Verify(guarded.World.Trades.Single(t=>t.Buyer==0) is {Ambush:-1,Arrival:10} &&
+            guarded.Account.Money.Military==645 && guarded.World.Defense.Idle[1]==0,"护送与军费");
+        Rejected(()=>cache.Run(baseGame with {Draft=CommandOrder(new("hire",0),new("escort",7))}));
+        Rejected(()=>cache.Run(baseGame with {Draft=CommandOrder(new("hire",1),new("assault",7))}));
+        var attack=CommandOrder(new("hire",1),new("hire",1),new("assault",7),new("hire",0),new("escort",5));
+        var branch=new Simulation([..orders,attack,..Enumerable.Repeat(blank,12)],blank);
+        var run=cache.Run(branch);
+        Verify(run.Ledger[9].World.Defense.Dangers[7].SafeUntil==21 &&
+            run.Ledger[9].Account.Money.Military==1960 && run.Ledger[11].World.Defense.Idle[1]==1 &&
+            run.Ledger[12].World.Defense.Idle[0]==1 && !run.Ledger[19].World.Defense.Dangers[7].Raid &&
+            run.Preview!.World.Defense.Dangers[7].SafeUntil<=run.Preview.Month,"攻寨、归队、保护期满");
+        Verify(JsonSerializer.Serialize(branch.Replay())==JsonSerializer.Serialize(run),"军令可重演");
+        var attacked=cache.Run(new([..orders,ship,blank,blank],blank));
+        Verify(attacked.Ledger[10].Current.Received[0]==0 && attacked.Ledger[11].Current.Received[0]==86 &&
+            attacked.Preview!.Current.Received[0]==0,"延误的货物只入库一次");
+        var victory=run.Ledger[9].World.Defense;
+        Verify(victory.Battles.Single() is {Won:true,Casualties:7,EnemyLoss:28} &&
+            victory.Soldiers[1]==33 && victory.Camps[4].Strength==0 && run.Ledger[21].World.Defense.Camps[4].Strength==28,
+            "攻寨胜利、伤亡、重建");
+        var defeat=CommandOrder(new("hire",0),new("hire",0),new("assault",5));
+        var beaten=cache.Run(baseGame with {Draft=defeat}).Preview!.World.Defense;
+        Verify(beaten.Battles.Single() is {Won:false,EnemyLoss:20,Casualties:>0} && beaten.Camps[0].Strength==34 &&
+           beaten.Dangers[5].SafeUntil==0 && beaten.Idle[0]==0,"攻寨失利双方减员");
+        var convoy=CommandOrder(new("hire",1),new("hire",1),new("convoy",1,5,3));
+        var escorted=cache.Run(baseGame with {Draft=convoy}).Preview!;
+        Verify(escorted.World.Defense.Missions.Length==2 && escorted.World.Defense.Dangers[7].GuardUntil==12 &&
+            escorted.World.Defense.Dangers[8].GuardUntil==12 && escorted.World.Trades.All(t=>t.Ambush is not (7 or 8)),
+            "水路全程双向护送");
+        Rejected(()=>cache.Run(baseGame with {Draft=CommandOrder(new("hire",1),new("convoy",1,5,3))}));
+        var renewed=cache.Run(new([..orders,escort],CommandOrder(new("hire",1),new("convoy",1,5,3)))).Preview!.World.Defense;
+        Verify(renewed.Missions.Length==2 && renewed.Missions.All(m=>m.Return==13),"共线路段续防且不重复派兵");
+        var lost=cache.Run(baseGame with {Draft=Trade(new Deal(0,1,1,1))}).Preview!;
+        Verify(lost.World.Trades.Single(t=>t.Buyer==0) is {Lost:1,Delivered:0} &&
+            !lost.World.InTransit.Any(t=>t.Buyer==0) && lost.Current.Transit[0]==0,"全损货物不占用在途库存");
+        var auto=blank with {Steward=2};
+        var once=new Simulation([blank with {Steward=1}],blank).Replay();
+        Verify(!once.Preview!.World.Delegating && once.Ledger[0].Contracts.Count(c=>c.Delegated)>1,"批量签约");
+        var stop=cache.Run(new([auto,blank],blank with {Steward=0}));
+        Verify(stop.Ledger[1].World.Delegating && !stop.Preview!.World.Delegating &&
+            stop.Preview.Contracts.All(c=>c.Start<2),"停止委托仍履行旧约");
+        var delegated=new World();
+        int sales=0,purchases=0;
+        for(int m=0;m<Town.Limit;m++)
+        {
+            var row=delegated.RunMonth(m,m==0?auto:blank);
+            Verify(row.Account.Errors.Count==0 && row.After.Total>0,"贸易委托百年生存");
+            sales+=row.World.Trades.Count(t=>t.Delegated&&t.Seller==0);
+            purchases+=row.World.Trades.Count(t=>t.Delegated&&t.Buyer==0);
+        }
+        Console.WriteLine($"Delegated: {sales} sales, {purchases} purchases");
+        Verify(sales>0 && purchases>0,"委托双向贸易");
+    }
+
     public static void Run()
     {
         var normal=Orders.Default;
+        CheckDefenseAndDelegation();
         var b=First(normal);
         foreach(int tax in new[]{0,10,15,20,25,30})
         {
@@ -256,7 +336,7 @@ static class Checks
         Verify(Transport.Path(1,0,3).Downstream>0 && Transport.Path(0,1,3).Upstream>0,"顺逆流");
         var overland=new Simulation([Trade(new Deal(0,100,6,1,Strategy:4))],normal).Replay();
         Verify(overland.Preview!.World.Trades.Single(t=>t.Buyer==0).Strategy==4 &&
-            overland.Preview.Account.Money.Freight==Transport.Path(1,0,4).Charge(0,100),"合约沿用选定路径");
+            overland.Preview.Account.Money.Freight==(Transport.Path(1,0,4).Charge(0,100)+1)/2,"合约沿用选定路径");
         var invitation=b.World.Requests.First(o=>o.Deal.Months>1);
         var yes=Trade(invitation.Deal);
         var no=normal with {Declined=[invitation.Id]};
@@ -278,21 +358,21 @@ static class Checks
         var routeHome=Transport.Path(1,0);
         int fee=routeHome.Charge(0,100);
         Verify(bought.Account.Money.Trade==-100*grain.Ask[0] && bought.Current.Stock[0]==2400 &&
-               bought.Current.Transit[0]==100 && bought.Account.Money.Freight==fee &&
+               bought.Current.Transit[0]==100 && bought.Account.Money.Freight==(fee+1)/2 &&
                bought.World.Towns[1].Stock[0]==grain.Stock[0]-100 &&
-               bought.World.Towns[1].Gold==grain.Gold+100*grain.Ask[0],"发货扣库、在途与运费");
+               bought.World.Towns[1].Gold==grain.Gold+100*grain.Ask[0]-fee/2,"发货扣库、在途与运费");
         Verify(First(Trade(new Deal(0,grain.Supply[0],1,1),new(0,1,1,1))).Account.Errors.Count==1,
                "不可重复卖出同一批库存");
         Verify(First(Trade(new Deal(0,-2401,1,2))).Account.Errors.Any() &&
                First(Trade(new Deal(0,5000,1,1))).Account.Errors.Any(),"拒绝超卖与透支");
         int affordable=routeHome.Affordable(0,grain.Ask[0],18000,100000);
-        Verify(affordable*grain.Ask[0]+routeHome.Charge(0,affordable)<=18000 &&
-               (affordable+1)*grain.Ask[0]+routeHome.Charge(0,affordable+1)>18000,"运费约束购买力");
+        Verify(affordable*grain.Ask[0]+(routeHome.Charge(0,affordable)+1)/2<=18000 &&
+               (affordable+1)*grain.Ask[0]+(routeHome.Charge(0,affordable+1)+1)/2>18000,"运费约束购买力");
         var buy=Trade(new Deal(0,100,6,1),invitation.Deal);
         var spot=Trade(new Deal(0,50,1,1));
         var sim=new Simulation([buy,spot,normal,normal,normal,normal],normal);
         var exchange=sim.Replay();
-        Verify(exchange.Ledger[0].Current.Gold==18000-exchange.Ledger[0].Contracts.Sum(c=>c.Paid)-fee,"签约扣费");
+        Verify(exchange.Ledger[0].Current.Gold==18000-exchange.Ledger[0].Contracts.Sum(c=>c.Paid)-exchange.Ledger[0].Account.Money.Freight,"签约扣费");
         Verify(exchange.Ledger[1].Account.Goods[0].Received==100 && exchange.Ledger[2].Account.Goods[0].Received==150,"现货并行、到货一次");
         Verify(exchange.Lifetime!.ContractExpense==exchange.Ledger.Sum(x=>x.Contracts[0].Paid) &&
                exchange.Lifetime.ContractIncome==-exchange.Ledger.Take(6).Sum(x=>x.Contracts[1].Paid) &&
@@ -340,6 +420,7 @@ static class Checks
         foreach(var r in ledger)
         {
             var towns=r.World.Towns;
+            Verify(towns.Sum(t=>t.Freight)==r.World.Trades.Sum(t=>t.Freight),"运费全额退出七镇");
             Verify(towns.Length==7 && towns.Sum(t=>t.NetTrade)==0,"七镇贸易金守恒");
             foreach(var t in towns)
             {
@@ -357,9 +438,9 @@ static class Checks
                     int start=previous?.EndStock[i]??World.Places[t.Id].Initial[i];
                     Verify(start+t.Received[i]-t.Sent[i]-t.StorageChange[i]==t.Stock[i],"跨月库存");
                     Verify((previous?.Transit[i]??0)+incoming.Where(x=>x.Item==i).Sum(x=>x.Quantity)
-                        ==t.Transit[i]+t.Received[i],"在途连续性");
-                    Verify(t.Received[i]==r.World.Arrivals.Where(x=>x.Buyer==t.Id && x.Item==i && x.Arrival==r.Month).Sum(x=>x.Quantity),"到货日");
-                    Verify(t.Freight==incoming.Sum(x=>x.Freight),"运费对账");
+                        ==t.Transit[i]+t.Received[i]+incoming.Where(x=>x.Item==i).Sum(x=>x.Lost),"在途、货损和实收连续性");
+                    Verify(t.Received[i]==r.World.Arrivals.Where(x=>x.Buyer==t.Id && x.Item==i && x.Arrival==r.Month).Sum(x=>x.Delivered),"到货日");
+                    Verify(t.Freight==incoming.Sum(x=>x.BuyerFee)+outgoing.Sum(x=>x.SellerFee),"运费对账");
                 }
             }
             var d=r.Development;
@@ -394,7 +475,7 @@ static class Checks
                     Verify(recipe.Ingredients.Select((q,j)=>q*((g.Made+recipe.Batch-1)/recipe.Batch)==r.Sectors[k].Inputs![j]).All(x=>x),"投料比例");
             }
             var budget=r.Account.Money;
-            Verify(budget.Start+budget.Tax-budget.Subsidy-budget.Upkeep-budget.Relief+budget.Trade-budget.Freight-budget.Programs-budget.Interest-budget.Construction-budget.Maintenance==budget.End,"财政");
+            Verify(budget.Start+budget.Tax-budget.Subsidy-budget.Upkeep-budget.Relief+budget.Trade-budget.Freight-budget.Programs-budget.Interest-budget.Construction-budget.Maintenance-budget.Military==budget.End,"财政");
             foreach(var g in r.Account.Goods)
                 Verify(g.Start+g.Reserve+g.Made+g.Trade==g.End+g.Stored+g.Used+g.Input+g.Construction &&
                        g.Need==g.Used+g.Lack && g.End>=0 && g.Stored>=0,"物资");

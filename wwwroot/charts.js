@@ -1,125 +1,151 @@
-// 所有图表使用对应月份已冻结的报价与报表，不从当前库存倒推历史。
-const inks=['#206756','#bd6c28','#4a65a5','#849125','#9f4561','#755590','#247b97','#95513b'];
-const pick=(attr,values,value,label)=>`<label>${label} <select aria-label="${label}" data-chart="${attr}">${values.map(([k,v])=>`<option value="${k}" ${k==value?'selected':''}>${v}</option>`).join('')}</select></label>`;
-let plotsData,probe=-1;
-function chart(rows,lines,labels,unit){
-  if(!lines.length)return '<p>请至少选择一个城镇和一种物资。</p>';
-  const N=rows.length,at=probe<0?N-1:Math.min(probe,N-1);
-  const lo=Math.min(...lines.map(l=>Math.min(...l.data))),hi=Math.max(...lines.map(l=>Math.max(...l.data)));
-  const x=i=>N===1?248:66+i*366/(N-1), y=n=>hi===lo?95:166-(n-lo)*138/(hi-lo);
-  plotsData={lines,labels,x,y};
-  const tickCount=hi===lo?1:5;
-  return `<div class="graph">
-    <svg viewBox="0 0 446 202" role="img" aria-label="${labels[0]} 到 ${labels.at(-1)}，最小 ${fmt(lo)}，最大 ${fmt(hi)} ${unit}">
-    ${Array.from({length:tickCount},(_,i)=>{
-      const n=lo+(hi-lo)*i/4;
-      return `<path d="M66 ${y(n)}H433" stroke="#d6d6c4"/><text x="59" y="${y(n)+4}" text-anchor="end">${fmt(n)}</text>`;
-    }).join('')}
-    ${lines.map((l,i)=>`<polyline vector-effect="non-scaling-stroke" fill="none" stroke="${l.color}" stroke-width="${lines.length>12?1.4:2.2}" stroke-linejoin="round" stroke-dasharray="${['none','7 3','2 3','9 2 2 2'][Math.floor(i/8)%4]}" points="${l.data.map((n,j)=>x(j).toFixed(1)+','+y(n).toFixed(1)).join(' ')}"><title>${l.label}</title></polyline>`).join('')}
-    <path class="cursorLine" d="M${x(at)} 15V175" stroke="#80663b" stroke-dasharray="3 4"/>
-    ${lines.map(l=>`<circle cx="${x(at)}" cy="${y(l.data[at])}" fill="${l.color}" r="3.8" stroke="#fff8e8"/>`).join('')}
-    <text x="66" y="193">${labels[0]}</text>${N>1?`<text x="432" y="193" text-anchor="end">${labels.at(-1)}</text>`:''}</svg>
-    <input aria-label="查看图中各期数值" type="range" min="0" max="${N-1}" value="${at}" ${N===1?'disabled':''}>
-    <div class="hint"><strong class="chartTime">${labels[at]}</strong><span>${unit} · ${N===1?'首期数据':'移动光标查看数值'}</span></div>
-    <div class="keyRows">${lines.map((l,i)=>`<div data-line="${i}"><i style="background:${l.color}"></i><span>${l.label}</span><b>${fmt(l.data[at])}</b></div>`).join('')}</div>
-    </div>`;
+// 行情与账本共用图幅。实际测量容器，字号、边距、刻度间距均按屏幕像素计算。
+const inks=['#006857','#c25116','#3255ba','#767a07','#bb2859','#693ba5','#057eab','#79472c'];
+let plotsData,probe=-1,seriesPage=0,lockedLine=-1,chartStyle='line';
+function choice(attr,values,value,label){
+  return `<select aria-label="${label}" data-${attr}>${values.map(([k,v])=>`<option value="${k}" ${k==value?'selected':''}>${v}</option>`).join('')}</select>`;
 }
-function inspectChart(g,i){
-  const {lines,labels,x,y}=plotsData;
-  i=Math.max(0,Math.min(i,labels.length-1));
-  probe=i===labels.length-1?-1:i;
-  g.querySelector('input').value=i;
-  g.querySelector('.chartTime').textContent=labels[i];
-  g.querySelector('.cursorLine').setAttribute('d','M'+x(i)+' 15V175');
-  const values=g.querySelectorAll('.keyRows b');
-  g.querySelectorAll('circle').forEach((dot,j)=>{
-    dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(lines[j].data[i]));
-    values[j].textContent=fmt(lines[j].data[i]);
+function chart(lines,labels,unit){
+  if(!lines.length)return '<div class="emptyPlot">请选择要查看的城镇和物资。</div>';
+  const pages=Math.ceil(lines.length/8);
+  seriesPage=clamp(seriesPage,0,pages-1);
+  const group=lines.slice(seriesPage*8,seriesPage*8+8);
+  const at=probe<0?labels.length-1:Math.min(probe,labels.length-1);
+  if(lockedLine>=group.length)lockedLine=-1;
+  plotsData={lines:group,labels,at,unit};
+  return `<div class="dataPlot"><div class="plotHead"><strong class="chartTime">${labels[at]}</strong>
+    <span>${unit}</span>${pages>1?`<button data-series="-1" ${seriesPage?'':'disabled'}>‹</button>${seriesPage+1}/${pages}<button data-series="1" ${seriesPage+1===pages?'disabled':''}>›</button>`:''}
+    ${group.length>1?`<button data-split>${chartStyle==='line'?'分图显示':'合并曲线'}</button>`:''}</div>
+    <div class="plotFrame" role="img" aria-label="${labels[0]} 至 ${labels.at(-1)} · ${unit}"></div>
+    <input aria-label="查阅各期数值" type="range" min="0" max="${labels.length-1}" value="${at}" ${labels.length===1?'disabled':''}>
+    <div class="plotKeys">${group.map((l,i)=>`<button data-line="${i}" style="--ink:${l.color}" title="点击突出显示，再次点击恢复"><i></i>${l.label} <b>${fmt(l.data[at])}</b></button>`).join('')}</div></div>`;
+}
+function drawPlot(){
+  const frame=$('.plotFrame');
+  if(!frame||!plotsData)return;
+  const {lines,labels,at,unit}=plotsData,n=labels.length;
+  const w=frame.clientWidth,h=frame.clientHeight;
+  if(w<=0||h<=0)return;
+  const low=Math.min(...lines.map(l=>Math.min(...l.data))),high=Math.max(...lines.map(l=>Math.max(...l.data)));
+  const split=chartStyle==='split'&&lines.length>1&&h>95;
+  const raw=(high-low||Math.max(1,Math.abs(high)*.05))/clamp(Math.floor(h/55),2,8);
+  const base=10**Math.floor(Math.log10(raw)),tick=([1,2,2.5,5,10].find(v=>v*base>=raw)||10)*base;
+  const step=unit==='%'?Math.max(.01,tick):Math.ceil(tick);
+  const lo=Math.floor(low/step)*step-(low===high?step:0),hi=Math.ceil(high/step)*step+(low===high?step:0);
+  const cols=split?Math.min(lines.length,w<610?2:w<920?3:4):1;
+  const rows=split?Math.ceil(lines.length/cols):1;
+  const cw=w/cols,ch=h/rows;
+  const margin=16+Math.max(fmt(lo).length,fmt(hi).length)*9;
+  const direct=!split&&w>600&&h>lines.length*20+30;
+  const left=split?9:margin,right=cw-(direct?Math.max(...lines.map(l=>l.label.length*14+fmt(l.data.at(-1)).length*9))+43:split?9:12);
+  const top=split?Math.min(27,ch*.55):Math.min(15,h*.2),bottom=ch-(split?5:Math.min(29,h*.24));
+  const x=i=>n===1?(left+right)/2:left+(right-left)*i/(n-1);
+  const y=v=>bottom-(bottom-top)*(v-lo)/(hi-lo);
+  plotsData.axis={x,y,left,right,cw,cols,split};
+  const slider=$('.dataPlot input');
+  slider.style.marginLeft=(left-6)+'px';
+  slider.style.width=(split?w-left*2+12:right-left+12)+'px';
+  const axis=()=>{
+    const ticks=Math.round((hi-lo)/step),count=Math.min(n,Math.max(2,Math.floor((right-left)/115)));
+    return Array.from({length:ticks+1},(_,j)=>{
+      const value=lo+step*j;
+      return `<path d="M${left} ${y(value)}H${right}" stroke="${Math.abs(value)<1e-9?'#958b75':'#d8dbcf'}"/><text text-anchor="end" x="${left-9}" y="${y(value)+4}">${fmt(value)}</text>`;
+    }).join('')+Array.from({length:count},(_,k)=>{
+      const j=Math.round(k*(n-1)/Math.max(1,count-1));
+      return `<text x="${x(j)}" y="${bottom+21}" text-anchor="${count===1?'middle':k===0?'start':k===count-1?'end':'middle'}">${labels[j].replace(/[ 第·]/g,'')}</text>`;
+    }).join('');
+  };
+  const ends=lines.map((l,i)=>({i,v:y(l.data.at(-1))})).sort((a,b)=>a.v-b.v);
+  let last=top-20;
+  for(const p of ends){p.label=last=Math.max(last+20,p.v)}
+  last=bottom+20;
+  for(const p of ends.reverse()){p.label=last=Math.min(last-20,p.label)}
+  frame.innerHTML=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    ${split?'':axis()}
+    ${lines.map((l,i)=>{
+      const end=ends.find(p=>p.i===i);
+      const pts=l.data.map((v,k)=>x(k).toFixed(2)+','+y(v).toFixed(2)).join(' ');
+      return `<g data-track="${i}" transform="translate(${split?i%cols*cw:0} ${split?Math.floor(i/cols)*ch:0})">
+        ${split?`<rect x="3" y="2" rx="5" width="${cw-6}" height="${Math.max(1,ch-4)}" fill="#f2f2e9"/><text class="direct" style="fill:${l.color}" x="9" y="17">${l.label}</text><text class="splitValue" style="fill:${l.color}" x="${cw-9}" y="17" text-anchor="end">${fmt(l.data[at])}</text>`:''}
+        <polyline points="${pts}" stroke="${l.color}" stroke-linejoin="round" stroke-width="${split?1.8:w>1200?3.2:2.5}" fill="none"/>
+        ${!split&&n<=24?l.data.map((v,k)=>`<circle cx="${x(k)}" cy="${y(v)}" r="2.4" fill="${l.color}"/>`).join(''):''}
+        ${direct?`<path d="M${x(n-1)} ${end.v}L${right+13} ${end.label}h7" fill="none" stroke="${l.color}"/><text class="direct" x="${right+24}" y="${end.label+4}" style="fill:${l.color}">${l.label} ${fmt(l.data.at(-1))}</text>`:''}
+        <circle class="reading" cx="${x(at)}" cy="${y(l.data[at])}" r="${split?3:4.5}" fill="${l.color}" stroke="white" stroke-width="1.5"/></g>`;
+    }).join('')}
+    ${split?'':`<line class="guide" x1="${x(at)}" x2="${x(at)}" y1="${top}" y2="${bottom}" stroke="#505e55" stroke-dasharray="3 4"/>`}</svg>`;
+  emphasize(lockedLine);
+}
+function emphasize(index){
+  document.querySelectorAll('[data-track]').forEach((el,i)=>el.style.opacity=index<0||i===index?1:.14);
+  document.querySelectorAll('[data-line]').forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+}
+function inspectPlot(i){
+  const {lines,labels,axis}=plotsData;if(!axis)return;
+  i=clamp(i,0,labels.length-1);
+  plotsData.at=i;probe=i===labels.length-1?-1:i;
+  $('.dataPlot input').value=i;
+  $('.chartTime').textContent=labels[i];
+  for(const attr of ['x1','x2'])$('.guide')?.setAttribute(attr,axis.x(i));
+  const keys=document.querySelectorAll('.plotKeys b');
+  document.querySelectorAll('.splitValue').forEach((el,j)=>el.textContent=fmt(lines[j].data[i]));
+  document.querySelectorAll('.reading').forEach((dot,j)=>{
+    dot.setAttribute('cx',axis.x(i));dot.setAttribute('cy',axis.y(lines[j].data[i]));
+    keys[j].textContent=fmt(lines[j].data[i]);
   });
 }
 document.addEventListener('pointermove',e=>{
-  const svg=e.target.closest('.graph svg');if(!svg)return;
-  const box=svg.getBoundingClientRect();
-  inspectChart(svg.closest('.graph'),Math.round(((e.clientX-box.left)*446/box.width-66)/366*(plotsData.labels.length-1)));
+  const frame=e.target.closest('.plotFrame');
+  if(!frame||!plotsData?.axis)return;
+  const {left,right,cw}=plotsData.axis;
+  const px=(e.clientX-frame.getBoundingClientRect().left)%cw;
+  inspectPlot(Math.round((px-left)/(right-left)*(plotsData.labels.length-1)));
 });
 document.addEventListener('input',e=>{
-  if(e.target.matches('.graph input'))inspectChart(e.target.closest('.graph'),+e.target.value);
+  if(e.target.matches('.dataPlot input'))inspectPlot(+e.target.value);
 });
-const quote={towns:[1,2,3,4,5,6],items:[0],kind:'ask',span:12,unit:'gold'};
+for(const type of ['pointerover','pointerout','focusin','focusout'])document.addEventListener(type,e=>{
+  const row=e.target.closest('[data-line]');if(!row||row.contains(e.relatedTarget))return;
+  emphasize(type==='pointerover'||type==='focusin'?+row.dataset.line:lockedLine);
+});
+document.addEventListener('click',e=>{
+  const d=e.target.closest('button')?.dataset;if(!d)return;
+  if(d.line!==undefined){lockedLine=lockedLine===+d.line?-1:+d.line;emphasize(lockedLine);return}
+  if(d.split!==undefined){chartStyle=chartStyle==='line'?'split':'line';render(true);return}
+  if(d.series){seriesPage+=+d.series;lockedLine=-1;render(true);return}
+  if(d.tradeview||d.page||d.report){probe=lockedLine=-1;seriesPage=0}
+});
+const quote={towns:[0,1,2,3,4,5,6],items:[0],kind:'ask',span:12,unit:'gold'};
 function setPriceSource(i,id){
-  quote.items=[i];quote.towns=id?[id]:[1,2,3,4,5,6];probe=-1;openTrade('prices');
+  quote.items=[i];quote.towns=id?[id]:[1,2,3,4,5,6];probe=lockedLine=-1;openTrade('prices');
 }
 function priceComparison(r){
-  const all=result.preview?[...result.ledger,r]:result.ledger;
-  const rows=all.slice(-quote.span);
+  const rows=(result.preview?[...result.ledger,r]:result.ledger).slice(-quote.span);
   const towns=r.world.towns;
-  const choices=(key,label,values)=>`<div class="hint">${label}<button data-all="${key}">全选</button><button data-clear-quote="${key}">清空</button></div>
-    <div class="chips">${values.map((v,k)=>`<button data-filter="${key}" data-id="${k}" aria-pressed="${quote[key].includes(k)}">${v}</button>`).join('')}</div>`;
+  const chips=(key,label,values)=>`<div class="quoteSet"><b>${label}</b><button data-all="${key}">全选</button><button data-clear-quote="${key}">清空</button>
+    <div class="chips">${values.map((v,k)=>`<button data-filter="${key}" data-id="${k}" aria-pressed="${quote[key].includes(k)}">${v}</button>`).join('')}</div></div>`;
   const lines=quote.towns.flatMap(id=>quote.items.map(i=>{
     const raw=rows.map(row=>row.world.towns[id][quote.kind][i]);
     const data=quote.unit==='gold'?raw:raw.map(p=>(p/raw[0]-1)*100);
-    return {label:towns[id].name+' · '+names[i],data};
+    return {label:(quote.towns.length===1?'':towns[id].name)+(quote.items.length===1?quote.towns.length===1?names[i]:'':(quote.towns.length===1?'':' · ')+names[i]),data,color:inks[quote.items.length===1?id:i]};
   }));
-  lines.forEach((l,i)=>l.color=i<8?inks[i]:'hsl('+Math.round(i*137.5%360)+' 54% 39%)');
-  return `<section class="card quotesChart">${title('chart','七镇行情',`<span>${lines.length} 条曲线</span>`)}
-    <div class="filters">${pick('kind',[['ask','卖方要价'],['bid','收购出价'],['prices','本地估价']],quote.kind,'口径')}
-    ${pick('span',[[6,'半年'],[12,'一年'],[36,'三年'],[120,'十年'],[0,'全部']],quote.span,'区间')}
-    ${pick('unit',[['gold','单价'],['change','涨跌幅']],quote.unit,'显示')}</div>
-    ${choices('towns','城镇',towns.map(t=>t.name))}${choices('items','物资',names.slice(0,8))}
-    <div class="hint"><button data-preset="one">只看当前商品</button><button data-preset="town">本镇全品类</button><button data-preset="save">保存自选</button><button data-preset="load">恢复自选</button></div>
-    ${chart(rows,lines,rows.map(row=>date(row.month)),quote.unit==='gold'?'金 / 单位':'%')}
-    <p>各镇月初报价，不含运费。涨跌幅以区间首月为基准。${result.preview?'最后一点为本月报价。':''}</p></section>`;
-}
-let metric='pop',chartItem=0;
-function trend(rows,annual=false){
-  const fields={pop:['期末人口','人',r=>r.after.total],gold:['镇库','金',r=>r.account.money.end],
-    balance:['财政净变','金',r=>r.account.money.end-r.account.money.start],tax:['税收','金',r=>r.account.money.tax],
-    mood:['幸福度','点',r=>r.well.happiness],move:['迁入','人',r=>r.development.arrivals],
-    stock:['产销库存',units[chartItem],r=>r.account.goods[chartItem].end]};
-  let [label,unit,read]=fields[metric],series=[[label,read]];
-  if(metric==='stock')series=[['期末库存',read],['生产',r=>r.account.goods[chartItem].made],['耗用',r=>{const g=r.account.goods[chartItem];return g.input+g.used+g.construction}]];
-  if(metric==='pop')series.push(['住房容量',r=>r.well.capacity]);
-  const lines=series.map(([label,get],i)=>({label,color:inks[i],data:rows.map(get)}));
-  return `<section class="card">${title('chart',annual?'年内走势':'近月走势',pick('metric',Object.entries(fields).map(([k,f])=>[k,f[0]]),metric,'指标'))}
-    ${metric==='stock'?pick('item',names.slice(0,8).map((v,i)=>[i,v]),chartItem,'商品'):''}
-    ${chart(rows,lines,rows.map(row=>date(row.month)),unit)}</section>`;
-}
-
-function rankings(rows){
-  const towns=rows.at(-1).world.towns;
-  const data=towns.map((t,i)=>{
-    const months=rows.map(r=>r.world.towns[i]),first=months[0];
-    const sum=fn=>months.reduce((n,m)=>n+fn(m),0);
-    return [t.endPopulation,t.endPopulation-first.population,sum(m=>m.arrivals),sum(m=>m.born),t.endGold,t.endGold-first.openingGold,
-      sum(m=>m.revenue),sum(m=>m.netTrade-m.freight),sum(m=>m.happiness)/months.length,t.jobs,t.openPlots,
-      sum(m=>m.shortage.every(v=>!v)?1:0),sum(m=>m.hungerDeaths),t.unemployed,
-      ...names.slice(0,8).map((_,k)=>sum(m=>m.output[k]))];
-  });
-  const labels=['人口','人口净增','迁入','出生','镇库','财政净增','税收','贸易净收入','幸福度','岗位','开放土地','足额供应月数','饥荒死亡','失业人数',...names.slice(0,8).map(n=>n+'产量')];
-  const ranked=labels.map((label,k)=>{
-    const values=data.map(row=>row[k]),lower=k===12||k===13;
-    const rank=i=>1+values.filter(v=>lower?v<values[i]:v>values[i]).length;
-    const pos=rank(0);
-    return {pos,html:`<details><summary><span>${label}</span><b>${fmt(values[0])}</b><strong class="${pos<=3?'medal':''}">第 ${pos} 名</strong></summary>
-      ${towns.slice().sort((a,b)=>rank(a.id)-rank(b.id)).map(t=>`<div class="rankline"><span>${rank(t.id)}　${t.name}</span><meter min="0" max="${Math.max(...values)-Math.min(0,...values)||1}" value="${values[t.id]-Math.min(0,...values)}"></meter><b>${fmt(values[t.id])}</b></div>`).join('')}</details>`};
-  });
-  return `<section class="card ranks">${title('town','地区排名',`<span>河谷镇 · ${towns.length} 镇</span>`)}
-    <div class="honors">第一名 <b>${ranked.filter(x=>x.pos===1).length}</b> 项　　前三名 <b>${ranked.filter(x=>x.pos<=3).length}</b> 项</div>
-    <p>按本年已结算月份比较。库存、人口和岗位取期末，幸福度取均值，收支与产量累计。失业和饥荒死亡越少越好，同值并列。点击指标展开七镇。</p>
-    ${ranked.map(x=>x.html).join('')}</section>`;
+  if(quote.towns.length>1&&quote.items.length>1)lines.forEach((l,i)=>l.color=inks[i%8]);
+  return `<section class="card pricesPanel"><div class="plotHead"><h2>${quote.items.length===1?names[quote.items[0]]:quote.towns.length===1?towns[quote.towns[0]].name:'七镇'}行情</h2>
+    ${choice('chart="kind"',[['ask','卖方要价'],['bid','收购出价'],['prices','本地估价']],quote.kind,'口径')}
+    ${choice('chart="span"',[[6,'半年'],[12,'一年'],[36,'三年'],[120,'十年'],[0,'全部']],quote.span,'区间')}
+    ${choice('chart="unit"',[['gold','单价'],['change','涨跌幅']],quote.unit,'显示')}</div>
+    <div class="quoteBody"><div class="quoteFilters">
+    ${chips('towns','城镇',towns.map(t=>t.name))}${chips('items','物资',names.slice(0,8))}
+    <div class="chips"><button data-preset="one">当前商品</button><button data-preset="town">本镇全品类</button><button data-preset="save">保存自选</button><button data-preset="load">恢复自选</button></div></div>
+    ${chart(lines,rows.map(row=>date(row.month)),quote.unit==='gold'?'金 / 单位':'%')}</div>
+    <small>月初报价不含运费。涨跌幅相对区间首月。点击图例可单独突出曲线，右端标注为末期值。</small></section>`;
 }
 document.addEventListener('change',e=>{
   const key=e.target.dataset.chart;if(!key)return;
-  const v=e.target.value;
-  if(key==='metric')metric=v;else if(key==='item')chartItem=+v;
-  else quote[key]=key==='span'?+v:v;
-  probe=-1;render();
+  quote[key]=key==='span'?+e.target.value:e.target.value;probe=lockedLine=-1;render();
 });
 document.addEventListener('click',e=>{
   const d=e.target.closest('button')?.dataset;
-  if(!d)return;
-  if(d.report||d.month!==undefined||d.tradeview)probe=-1;
-  if(!d.filter&&!d.clearQuote&&!d.all&&!d.preset)return;
+  if(!d||(!d.filter&&!d.clearQuote&&!d.all&&!d.preset))return;
+  seriesPage=0;
   if(d.filter){
     const list=quote[d.filter],id=+d.id;
     quote[d.filter]=list.includes(id)?list.filter(k=>k!==id):[...list,id];
@@ -136,13 +162,5 @@ document.addEventListener('click',e=>{
       Object.assign(quote,saved);
     }catch{toast('无法读写自选行情');return}
   }
-  probe=-1;render();
-});
-
-for(const type of ['pointerover','pointerout'])document.addEventListener(type,e=>{
-  const row=e.target.closest('[data-line]');if(!row||row.contains(e.relatedTarget))return;
-  row.closest('.graph').querySelectorAll('polyline,circle').forEach((shape,i)=>{
-    const on=type==='pointerover'&&i%plotsData.lines.length!==+row.dataset.line;
-    shape.style.opacity=on?'.1':'1';
-  });
+  probe=lockedLine=-1;render();
 });

@@ -8,13 +8,16 @@ public record Neighbor(int Id, string Name, int X, int Y, int Specialty, int Pop
                        int Tax, bool Rationing, int EndPopulation, int EndGold, int[] EndStock,
                        int[] StorageChange, int[] Construction, int[] Reserves, int[] Laws,
                        int Capacity, int[] Productivity, int OpenPlots, int HungerDeaths,int Freight,int[] Transit,int[] Received,int[] Sent,int[] Monthly,int Arrivals,int Appeal,
-                       int Happiness,int Revenue,int OpeningGold,int Born,int Natural,int Unemployed,int Jobs);
-public record Shipment(int Seller, int Buyer, int Item, int Quantity, int Price, bool Contract,int Depart,int Arrival,int Freight,int Request=0,int Strategy=0)
+                       int Happiness,int Revenue,int OpeningGold,int Born,int Natural,int Unemployed,int Jobs,int[] Depleted);
+public record Shipment(int Seller, int Buyer, int Item, int Quantity, int Price, bool Contract,int Depart,int Arrival,int Freight,int Request=0,int Strategy=0,int Ambush=-1,bool Delegated=false,int Lost=0)
 {
+    public int Delivered=>Quantity-Lost;
+    public int SellerFee=>Freight/2;
+    public int BuyerFee=>Freight-SellerFee;
     public int Value => Quantity*Price;
 }
 public record TradeRequest(int Id,Deal Deal,int Price);
-public record WorldReport(Neighbor[] Towns, Shipment[] Trades,TradeRequest[] Requests,Shipment[] InTransit,Shipment[] Arrivals);
+public record WorldReport(Neighbor[] Towns, Shipment[] Trades,TradeRequest[] Requests,Shipment[] InTransit,Shipment[] Arrivals,Defense Defense,bool Delegating);
 
 public sealed class World
 {
@@ -30,6 +33,8 @@ public sealed class World
     readonly bool watch;
     readonly Town[] towns;
     readonly Exchange exchange=new();
+    readonly Garrison garrison=new();
+    bool delegating;
     public int[] Ages=>towns[0].Ages;
     public TownMap Map=>towns[0].Map;
     public TownMap[] Others=>towns.Skip(1).Select(t=>t.Map).ToArray();
@@ -39,6 +44,7 @@ public sealed class World
         watch=source.watch;
         towns=source.towns.Select(t=>t.Fork()).ToArray();
         exchange=source.exchange.Fork();
+        garrison=source.garrison.Fork();delegating=source.delegating;
     }
     internal World Fork()=>new(this);
 
@@ -55,8 +61,10 @@ public sealed class World
         var open=towns.Select((t,i)=>t.Open(month,i==0&&!watch?player:t.Govern(month),
             Exchange.Cargo(arrivals,i),Exchange.Cargo(exchange.InTransit,i))).ToArray();
         var counters=open.Select(o=>o.Counter).ToArray();
-        var (trades,requests)=exchange.Clear(month,player,open,watch);
-        var snapshot=new WorldReport(new Neighbor[towns.Length],trades,requests,exchange.InTransit.ToArray(),arrivals);
+        var defense=garrison.Resolve(month,towns[0],open[0],watch);
+        if(player.Steward is 0 or 2)delegating=player.Steward==2;
+        var (trades,requests)=exchange.Clear(month,player,open,watch,defense,delegating || player.Steward==1);
+        var snapshot=new WorldReport(new Neighbor[towns.Length],trades,requests,exchange.InTransit.ToArray(),arrivals,defense,delegating);
         Report? home=null;
         for(int i=0;i<towns.Length;i++)
         {
@@ -77,7 +85,7 @@ public sealed class World
                 Items(k=>g[k].Store),report.Land.Materials,c.Stored,report.Government.Laws.Select(l=>l.Id).ToArray(),
                 report.Well.Capacity,report.Land.Productivity,report.Land.Size,report.HungerDeaths,c.Freight.Sum(),c.Transit,c.Received,c.Sent,c.Monthly,report.Development.Arrivals,report.Development.Appeal,
                 report.Well.Happiness,report.Account.Money.Tax,report.Account.Money.Start,report.Changes.Born,
-                report.Changes.Natural,report.After.Unemployed,report.Land.Jobs.Sum());
+                report.Changes.Natural,report.After.Unemployed,report.Land.Jobs.Sum(),report.Land.Resources.Depleted(report.Sectors));
         }
         return home!;
     }

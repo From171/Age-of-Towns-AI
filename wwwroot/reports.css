@@ -1,0 +1,162 @@
+#routes .secure .km rect{fill:#20634a;stroke:#bfe6ba}
+#routes .secure.unused{opacity:1}
+/* 世界图的营寨与城镇共享投影，缩放时铭牌保持可读。 */
+#camps{position:absolute;inset:0;pointer-events:none}
+.outpost{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);display:flex;flex-direction:column;gap:0;align-items:center;white-space:nowrap;color:#ffefcd;filter:drop-shadow(0 2px 2px #22140780)}
+.outpost svg{width:39px;height:36px}
+.outpost span{background:#803427;border:1px solid #f5c18a;border-radius:4px;padding:2px 6px;font:bold 12px/1.35 system-ui}
+.outpost.pirate span{background:#403054}
+.outpost.ruin{filter:grayscale(1);opacity:.75}
+.outpost:hover span,.outpost.target span{outline:2px solid #ffe4a7;color:#fff2c6}
+.combat{background:#f4f0e2;border-left:3px solid #a78950;padding:14px;margin:12px 0}
+#panels .pass{grid-template-columns:minmax(155px,1fr) auto;gap:6px}
+#panels .pass .chips{grid-column:1/-1}
+#panels .pass strong{font-size:13px}
+#panels .pass b{font-size:14px}
+@media(min-width:1100px){
+ #world.full #panels .pass{grid-template-columns:1fr 1fr 1fr}
+ #world.full #panels .pass .chips{grid-column:auto}
+}
+@media(max-width:760px){
+ .outpost svg{width:25px;height:24px}
+ .outpost span{font-size:10px;padding:1px 3px}
+}
+/* 固定报告区域。用可用高度计算每页行数，列太多时保留第一列并分页。 */
+#world[data-page=book] #scrollPane{flex:1;min-height:0;overflow:clip;padding:0;scrollbar-gutter:auto}
+#world[data-page=book] #foot,.pricesOpen #foot{display:none}
+#world[data-page=book] #panels{width:100%;max-width:1700px;margin:auto;height:100%;display:block;padding:12px;box-sizing:border-box}
+#world[data-page=book] .heading{flex-shrink:0}
+.reportShell{height:100%;display:flex;flex-direction:column;gap:10px;min-width:0;container-type:inline-size}
+.reportShell>.tabs,.reportTools .tabs{display:flex;gap:5px;margin:0;flex-wrap:nowrap}
+.reportShell>.tabs button{flex:1}
+#panels .reportShell button,#panels .dataPlot button,#panels .pricesPanel button{border-radius:6px;padding:6px 10px;font:600 13px/1.3 system-ui;color:#225441;border:1px solid #c0c8b5;background:#fffdf4}
+#panels .reportShell button:is(.chosen,[aria-pressed=true]),#panels .pricesPanel [aria-pressed=true]{color:#fff7da;background:#255845;border-color:#255845}
+#panels .reportShell button:enabled:hover,#panels .pricesPanel button:enabled:hover{box-shadow:0 0 0 1px #c29e52}
+.periodBar,.reportTools,.plotHead,.townChecks,.tablePages,.reportFoot{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.periodBar,.reportTools,.townChecks,.reportFoot{flex-shrink:0}
+.periodBar,.reportTools,.tablePages,.reportFoot{font-size:13px;color:#506052}
+.periodBar{padding-bottom:8px;border-bottom:1px solid #cfc9b5}
+#panels :is(.reportShell,.pricesPanel) select{font:500 13px system-ui;max-width:100%;min-width:0;background:#fffdf6;border-radius:6px;padding:5px 7px;color:#214939;border:1px solid #bfc8b7}
+.reportBody{min-height:0;flex:1;border:1px solid #d1ceba;background:#fffef7;padding:12px;border-radius:9px}
+.ledgerGrid{height:100%;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;gap:4px}
+#world #panels .ledgerGrid table{table-layout:fixed;min-width:0;width:100%;margin:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#world #panels .ledgerGrid :is(th,td){font-size:14px;text-align:right;padding:0 8px;white-space:nowrap;overflow-wrap:normal;line-height:1.25}
+#world #panels .ledgerGrid th{font-weight:600;background:#254f43;color:#fffae2}
+#world #panels .ledgerGrid :is(th,td):first-child{text-align:left;font-weight:600}
+#world #panels .ledgerGrid tr:nth-child(even){background:#f4f3e9}
+#world #panels .ledgerGrid tr:hover{background:#e8efe4}
+.ledgerGrid .closing{color:#176350;font-weight:bold}
+#world #panels .ledgerGrid th{height:32px}
+#world.full #panels .ledgerGrid :is(th,td){font-size:clamp(14px,1vw,17px)}
+.tablePages{justify-content:space-between;min-height:30px;gap:4px}
+#panels .tablePages button{padding:4px 10px}
+.reportFoot{font-size:12px;justify-content:space-between}
+.emptyPlot{height:100%;display:grid;place-items:center;color:#626f60}
+@container (max-width:800px){
+ .reportBody{padding:7px}
+ #world #panels .ledgerGrid :is(td,th){font-size:13px;padding:0 5px}
+ #panels .reportShell button{padding:6px 8px}
+}
+@container (max-width:480px){
+ #panels .reportShell button,#panels .reportShell select{font-size:12px;padding:5px}
+ .periodBar,.reportTools,.townChecks{gap:4px}
+}
+@media(min-width:960px){
+ #world.full[data-page=book] #panels{padding:18px 3vw}
+ #world.full .reportShell{display:grid;grid-template-columns:max-content 1fr;grid-template-rows:auto auto minmax(0,1fr) auto;gap:12px 22px}
+ #world.full .reportShell>.tabs{grid-column:1;grid-row:1}
+ #world.full .reportShell>.tabs button{white-space:nowrap;padding:9px 20px}
+ #world.full .periodBar{grid-column:2;grid-row:1;border:none;justify-content:flex-end;padding:0}
+ #world.full .reportTools{grid-column:1/-1;grid-row:2}
+ #world.full .townChecks{grid-column:2;grid-row:2;justify-self:end;align-self:center}
+ #world.full .reportBody{grid-column:1/-1;grid-row:3}
+ #world.full .reportFoot{grid-column:1/-1;grid-row:4}
+}
+@media(max-width:1400px) and (min-width:960px){
+ #world.full .reportShell:has(.townChecks){grid-template-rows:auto auto auto minmax(0,1fr) auto}
+ #world.full .reportShell .townChecks{grid-column:1/-1;grid-row:3;justify-self:start}
+ #world.full .reportShell:has(.townChecks) .reportBody{grid-row:4}
+ #world.full .reportShell:has(.townChecks) .reportFoot{grid-row:5}
+}
+@media(max-width:760px){
+ #world[data-page=book]:not(.full) #drawer{height:auto;top:64px;bottom:63px;z-index:2}
+ #world[data-page=book] #panels{padding:7px}
+ .reportShell{gap:6px}
+}
+@media(max-height:720px){
+ .reportShell{gap:6px}
+ .reportFoot{display:none}
+ #world[data-page=book]:not(.full) #drawer{top:5px;bottom:76px}
+ #panels .reportShell button,#panels .reportShell select{font-size:12px;padding:4px 6px}
+}
+/* 行情、报告共用带分图和逐点读数的图例。 */
+.dataPlot{display:flex;flex-direction:column;gap:6px;height:100%;min-height:0;min-width:0;container-type:inline-size}
+.plotFrame{flex:1;min-height:0;position:relative;cursor:crosshair;touch-action:pan-y}
+.plotFrame svg{position:absolute;inset:0;display:block}
+.plotFrame text{font:13px system-ui;fill:#45584d;font-variant-numeric:tabular-nums}
+.plotFrame text.direct{font-weight:650}
+.plotHead{font-size:13px;color:#4b6054}
+.plotHead strong{color:#204f40}
+.plotHead span{margin-right:auto}
+#panels .dataPlot input[type=range]{margin:4px 0;height:5px;background:#d6decf;width:100%;accent-color:#386c54;flex-shrink:0}
+.plotKeys{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:5px}
+#panels .plotKeys button{display:flex;align-items:center;gap:6px;min-width:0;border-color:#e3dfd0;font-weight:500;padding:6px;color:#314e42;background:#f7f7ee}
+#panels .plotKeys button[aria-pressed=true]{outline:2px solid var(--ink);color:#163d33;background:#fff}
+.plotKeys i{background:var(--ink);width:10px;height:10px;flex:none;border-radius:50%}
+.plotKeys b{margin-left:auto;font-variant-numeric:tabular-nums}
+@container(max-width:560px){
+ .plotKeys{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+ #panels .plotKeys button{font-size:12px;padding:3px 5px;gap:3px;white-space:nowrap}
+ .plotFrame text{font-size:11px}
+ .plotHead{font-size:12px;gap:4px}
+}
+.pricesPanel .plotHead h2{margin-right:auto}
+.pricesPanel .quoteBody{margin:12px 0;display:flex;flex-direction:column;gap:12px}
+.pricesPanel .dataPlot{height:410px;order:-1}
+.quoteSet>b{margin-right:auto}
+.quoteSet{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px}
+.quoteSet .chips{flex-basis:100%;margin:2px 0 12px}
+#panels .quoteFilters button{padding:6px 9px}
+#panels .quoteSet>button{padding:3px 7px;background:transparent;border-color:transparent}
+@media(min-width:960px){
+ #world.full.pricesOpen #panels{width:96%;max-width:1760px;margin:0 auto;gap:2px;height:100%;grid-template-rows:auto minmax(0,1fr)}
+ #world.full.pricesOpen #scrollPane{flex:1;min-height:0;padding:0 0 14px}
+ #world.full.pricesOpen #panels .pricesPanel{display:flex;flex-direction:column;padding:16px 22px}
+ .full .pricesPanel .quoteBody{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:0;flex:1;gap:26px}
+ .full .pricesPanel .quoteFilters{border-right:1px solid #dfdccd;padding-right:14px}
+ .full .pricesPanel .dataPlot{order:0;height:100%}
+ .full .pricesPanel small{font-size:12px}
+}
+@media(max-height:810px) and (min-width:960px){
+ #world.full.pricesOpen #panels .pricesPanel{padding:10px 16px}
+ .full .pricesPanel .quoteBody{margin:6px 0}
+ #world.full .quoteFilters button{padding:4px 6px;font-size:12px}
+}
+@media(max-height:740px) and (min-width:761px){
+ #world[data-page=book]:not(.full) #drawer{width:min(560px,68vw)}
+ #world[data-page=book] #panels{padding:6px 9px}
+ #world[data-page=book] .periodBar{padding-bottom:0;border:0}
+ #world[data-page=book] .townChecks{gap:3px}
+ #world[data-page=book] .plotKeys{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #world[data-page=book] .plotKeys button{padding:2px 3px;gap:3px;font-size:11px}
+ #world[data-page=book] .dataPlot{gap:4px}
+ #world[data-page=book] .heading{min-height:40px;padding-block:4px}
+ #world.full[data-page=book] .heading{min-height:52px}
+}
+@media(max-height:690px) and (min-width:761px){
+ nav.row{top:42%}
+ nav.row button{height:6.8vh}
+ #housing{top:6px;padding:6px 9px}
+}
+@media(max-width:760px) and (max-height:730px){
+ #world[data-page=book]:not(.full) #drawer{top:58px;bottom:60px}
+ #world[data-page=book] .reportShell{gap:4px}
+ #world[data-page=book] .plotKeys{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #world[data-page=book] .plotKeys button{padding:1px 2px;gap:2px;font-size:10px}
+ #world[data-page=book] .reportShell .townChecks button{padding:3px;font-size:11px}
+ #world[data-page=book] .periodBar{padding-bottom:0;border:0}
+}
+@media(min-width:1400px){
+ .full .plotFrame text{font-size:14px}
+ .full .plotFrame text.direct{font-size:13px}
+}

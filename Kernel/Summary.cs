@@ -10,7 +10,7 @@ public record Summary(int From, int To, int FullMonths, int Born, int Natural, i
         var money = rows.Select(x => x.Account.Money).ToArray();
         var budget = new Inventory.Budget(money[0].Start, money.Sum(m=>m.Tax),money.Sum(m=>m.Subsidy),
             money.Sum(m=>m.Upkeep),money.Sum(m=>m.Relief),money.Sum(m=>m.Trade),money[^1].End,
-            money.Sum(m=>m.Programs),money.Sum(m=>m.Interest),money.Sum(m=>m.Construction),money.Sum(m=>m.Freight),money.Sum(m=>m.Maintenance));
+            money.Sum(m=>m.Programs),money.Sum(m=>m.Interest),money.Sum(m=>m.Construction),money.Sum(m=>m.Freight),money.Sum(m=>m.Maintenance),money.Sum(m=>m.Military));
         var goods = Enumerable.Range(0,Market.Count).Select(i =>
         {
             var g = rows.Select(x=>x.Account.Goods[i]).ToArray();

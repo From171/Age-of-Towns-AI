@@ -3,12 +3,13 @@ namespace TownAI;
 // 物资和职业的固定顺序：粮食/农民、矿石/矿工、木材/伐木工、工具/工人、亚麻、衣物、煤炭、器皿。
 // Months 为 0 表示调库，1 为一次性交付，其余为按月合同。
 public record Deal(int Item,int Quantity,int Months,int Partner=0,int Request=0,int Strategy=0);
-public sealed record Orders(int? Tax, int[] Acts, Deal[] Deals, BuildOrder[]? Builds=null,int[]? Declined=null)
+public sealed record Orders(int? Tax, int[] Acts, Deal[] Deals, BuildOrder[]? Builds=null,int[]? Declined=null,
+    Command[]? Commands=null,int? Steward=null)
 {
     public static Orders Default => new(null,[],[]);
     public void Validate(bool autonomous=false)
     {
-        if (Tax is <0 or >30 || Acts == null || Acts.Any(i=>i<0||i>=Council.Programs.Length) ||
+        if (Steward is <0 or >2 || Commands?.Length>64 || Tax is <0 or >30 || Acts == null || Acts.Any(i=>i<0||i>=Council.Programs.Length) ||
             Acts.Distinct().Count()!=Acts.Length || Deals == null || Deals.Length>64 || Builds?.Length>Land.HomeSide*Land.HomeSide ||
             Declined?.Length>World.Places.Length || (Declined!=null && Declined.Distinct().Count()!=Declined.Length) ||
             Deals.Any(d=>d is null || d.Item is <0 or >=Market.Count || d.Quantity is 0 or <-100000 or >100000 ||

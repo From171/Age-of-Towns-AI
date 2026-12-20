@@ -1,26 +1,49 @@
-// 只使用本月预演或已结算的报表，不在前端重算经济。
+function housingText(n,capacity){
+  const free=capacity-n;
+  return free>0?'可再住 '+fmt(free)+' 人':free===0?'已满':'缺 '+fmt(-free)+' 人';
+}
 function migrationPanel(r){
-  const d=r.development;
-  const rows=result.ledger.slice(Math.max(0,r.month-11),r.month).concat(r);
+  const d=r.development,forecast=r===result.preview,end=r.month+(forecast?0:1);
+  const rows=result.ledger.slice(Math.max(0,end-12),end);
   const count=rows.reduce((n,x)=>n+x.development.arrivals,0);
   const peak=Math.max(1,...rows.map(x=>x.development.arrivals));
-  return `<section class="card growth">${title('people','人口与迁入',`<span>${date(r.month)} · ${r===result.preview?'预计':'实绩'}</span>`)}
-    <div class="migration"><div><small>本月迁入</small><b>+${fmt(d.arrivals)} 人</b>
+  const cap=r.well.capacity,used=r.after.total;
+  const latest=rows.at(-1);
+  return `<section class="card growth">${title('people','人口与住房',`<span>${date(r.month)} · ${forecast?'预计月末':'月末实绩'}</span>`)}
+    <div class="migration"><div><small>${forecast?'预计迁入':'实际迁入'}</small><b>${fmt(d.arrivals)} 人</b>
     <small>成年 ${d.adults} · 儿童 ${d.children}</small></div>
-    <div><small>近 ${rows.length} 个月共 ${fmt(count)} 人</small>
-    <div class="sparkbars">${rows.map(x=>`<i style="height:${Math.max(4,x.development.arrivals*100/peak)}%" title="${date(x.month)} 迁入 ${x.development.arrivals} 人"></i>`).join('')}</div></div></div>
-    <div class="terrain"><span>吸引力 <b>${d.appeal} / 100</b></span><span>净空岗 <b>${d.vacancies}</b></span>
+    ${forecast&&latest?`<div><small>上月实际迁入</small><b>${latest.development.arrivals} 人</b><small>${date(latest.month)}</small></div>`:''}
+    <div><small>住房占用 ${fmt(used)} / ${fmt(cap)} 人</small><b>${housingText(used,cap)}</b>
+      <div class="meter"><i style="width:${Math.min(100,100*used/cap)}%"></i></div></div>
+    <div><small>${rows.length?'近 '+rows.length+' 个已结算月迁入 '+fmt(count)+' 人':'尚无已结算月份'}</small>
+    <div class="sparkbars">${rows.map(x=>`<span title="${date(x.month)} 迁入 ${x.development.arrivals} 人"><small>${x.development.arrivals}</small><i style="height:${x.development.arrivals*100/peak}%"></i></span>`).join('')}</div></div></div>
+    <div class="terrain"><span>吸引力 <b>${d.appeal} / 100</b></span><span>迁入前净空岗 <b>${d.vacancies}</b></span>
     <span>购买力指数 <b>${d.purchasingPower}</b></span></div>
-    <p>当前限制　<strong>${d.constraint}</strong>　·　${d.vacancies?'可用住房 '+fmt(Math.max(0,r.well.capacity-r.after.total))+' 人':'增建产业可吸引新家庭'}<br>
-    出生 +${r.changes.born}　死亡 −${r.changes.natural+r.hungerDeaths}　净增长 ${delta(r.after.total-r.before.total)}</p>
+    <p>迁入限制　<strong>${d.constraint}</strong>　·　${used>=cap?'增建住宅或推行住宅扩建法。':d.vacancies?'迁入前可容纳 '+fmt(cap-used+d.arrivals)+' 人。':'增建产业可提供新岗位。'}　拥挤扣除幸福度 ${r.well.crowdPenalty} 点（月初）<br>
+    月初 ${fmt(r.before.total)}　出生 +${r.changes.born}　死亡 −${r.changes.natural+r.hungerDeaths}　迁入 +${d.arrivals}　净增长 ${delta(used-r.before.total)}　月末 ${fmt(used)}</p>
     <details><summary>迁入条件与消费</summary><p>外地家庭在月末迁入，下个月开始消费和求职。净空岗已扣除本镇待业人口。住房、工作、口粮储备与财政须能支撑新家庭。居民税后收入相对生活成本越高，吸引力越强。出口、医疗、教育和驿道也能提升吸引力。下月衣物与器皿需求增加 ${d.comfort}%。</p></details></section>`;
 }
-
+function resourceAlert(r){
+  const impacts=['口粮不足会引发饥荒死亡，可先提取储备粮。','制具、铸器和建设可能缺料。','居民、工具坊和建设可能缺料。','没有工具各业无法开工，需提取储备或进口。','织衣坊可能停工。','居民衣物不足会降低幸福度。','取暖、制具和铸器可能受限。','居民日用不足会降低幸福度。'];
+  const events=[];
+  const add=(i,label,impact)=>events.push(`<div><b>${label}</b>　${impact} <button data-source="${i}">查货源 ›</button></div>`);
+  for(const t of r.world.towns)for(const i of t.depleted){
+    add(i,t.name+' · '+(i===2?'林木采尽':i===1?'铁矿枯竭':'煤层枯竭'),(i===2?'仅剩再生量，可用林地轮育加快恢复。':'当地采掘停止，库存仍可使用，后续需进口。')+impacts[i]);
+  }
+  r.account.goods.forEach((g,i)=>{
+    if(g.start>0&&g.end===0)add(i,'河谷镇 · '+names[i]+'库存用尽',impacts[i]+(g.stored?' 储备 '+fmt(g.stored)+units[i]+'。':'')+(g.lack?' 本月已缺 '+g.lack+units[i]+'。':''));
+  });
+  if(!events.length)return;
+  const box=$('#warnings');
+  box.innerHTML=`<button aria-label="关闭资源提示" class="dismiss">×</button><h3>${date(r.month)} · 资源告急</h3>${events.join('')}`;
+  box.hidden=false;
+  box.onclick=e=>{if(e.target.closest('button'))box.hidden=true};
+}
 function regionalPanel(map,id){
   const {region:r,resources:v}=map,t=mapData.towns[id];
   const stocks=[['铁矿',v.iron,v.ironMax,1],['煤层',v.coal,v.coalMax,6],['森林',v.timber,v.timberMax,2]];
   return `<section class="card geology">${title('map',r.name,`<span>${t.name} · ${map.side} × ${map.side}</span>`)}
-    <p>${r.feature}。本月迁入 ${t.arrivals} 人，吸引力 ${t.appeal}。</p>
+    <p>${r.feature}。${result.preview?"预计":"实际"}迁入 ${t.arrivals} 人，住房${housingText(t.endPopulation,t.capacity)}，吸引力 ${t.appeal}。</p>
     ${stocks.map(([label,left,total,k])=>{
       const sites=map.plots.filter(p=>p.yield[k]>0);
       const changed=t.output[k]-(k===2?v.regrowth:0);

@@ -4,12 +4,6 @@ const cityMap=()=>cityId>0?result.others[cityId-1]:result.map;
 const coord=(id,m=result.map)=>String.fromCharCode(65+id%m.side)+(1+Math.floor(id/m.side));
 const structure=k=>k===9?'镇公所':k===-1?'空地':result.map.plans[k].name;
 const actionName=p=>p.kind<0?'拆除':(p.level>1?'升级':'建造')+structure(p.kind)+' '+p.level+' 级';
-function landLog(r){
-  const l=r.land;
-  return `<p>开放土地 ${l.size} 格　·　住宅额外容纳 ${l.housing} 人　·　${industries.map((n,i)=>n+' '+l.productivity[i]+'%').join('　')}</p>`+
-    [...l.started.map(p=>`${coord(p.plot)} ${p.start>r.month?'排期至 '+date(p.start):'开工'} · ${actionName(p)}　−${fmt(p.gold)} 金，木材 ${p.wood}，矿石 ${p.ore}`),
-     ...l.finished.map(p=>`${coord(p.plot)} 完工 · ${actionName(p)}`)].map(text=>`<p>${text}</p>`).join('');
-}
 function landSummary(r){
   const {map}=result,l=r.land;
   const last=l.finished.map(p=>coord(p.plot)+' '+actionName(p)).join('、');
@@ -43,6 +37,8 @@ function tileArt(t,project){
     roof(11,77,1.37,'#54748a')+roof(31,54,.7,'#465e6a')+'<path stroke="#77522e" stroke-width="3" d="M41 28V4"/><path fill="#a43c26" d="M42 4l24 4-24 8z"/>'
   ];
   art[10]=roof(14,71,1.15,'#a45f33')+'<path d="M70 78V13M43 13H95M70 36L90 13M45 13V41" stroke="#6b4422" stroke-width="5" fill="none"/><path d="M34 42h22v12H34z" fill="#d89c43" stroke="#65471d"/>';
+  art[11]=roof(8,69,1.2,'#943c32')+'<path fill="#a33520" stroke="#674322" stroke-width="3" d="M68 78V10l23 9-23 9"/><path fill="#d3bc84" stroke="#544330" stroke-width="3" d="M54 50l14-6 14 6v14q-4 12-14 16-10-4-14-16z"/>';
+  art[12]=roof(9,61,.9,'#546370')+'<path fill="#6b4422" d="M20 65h75L80 81H34z"/><path fill="#fff1b9" stroke="#654429" stroke-width="3" d="M58 68V13l30 46H58"/><path d="M14 84q10 6 20 0t20 0t20 0t20 0" fill="none" stroke="#457c99" stroke-width="5"/>';
   const view=t.kind<0?(t.ore?rocks:t.coal?rocks.replace('#7e8c92','#383d43').replace('#c3c9bd','#6c7775'):t.trees?trees:'<path stroke="#719250" stroke-width="3" d="M36 57l-5-10m6 10 4-13m14 25 6-11m-7 10-3-8"/>'):art[t.kind];
   const water=t.water?'<path fill="#71b5c7" stroke="#bde0ca" stroke-width="3" d="M0 0h15q-8 38 2 59t-3 41H0z"/><path stroke="#cfece6" stroke-width="2" d="M6 20v12m3 37v15"/>':'';
   return `<svg viewBox="0 0 100 100" aria-hidden="true">${water}${connections(t.id)}<ellipse cx="51" cy="73" rx="41" ry="10" fill="#4f603d" opacity=".19"/>${view}
@@ -112,10 +108,10 @@ function drawCity(){
 }
 function planButton(t,kind,r){
   const m=result.map,plan=m.plans[kind<0?9:kind],factor=kind<0?1:t.level+1;
-  const finish=m.office.nextStart+Math.max(1,Math.floor((plan.months+factor-1)*100/m.office.nextSpeed)),gold=plan.gold*factor,wood=plan.wood*factor,ore=plan.ore*factor;
+  const finish=m.office.nextStart+(kind<0?1:Math.ceil((plan.months+factor-1)*100/m.office.nextSpeed)),gold=plan.gold*factor,wood=plan.wood*factor,ore=plan.ore*factor;
   const action=kind<0?'拆除'+structure(t.kind):t.level?'升级至 '+factor+' 级':'建造'+plan.name;
-  const gain=kind<0?'':kind===10?(t.level?'提升工速上限':'并行施工 +1'):kind===8?'容量 +200 人':industries[kind]+' · +'+plan.jobs+' 岗';
-  const issue=kind===1&&!t.ore?'没有铁矿':kind===6&&!t.coal?'没有煤层':kind===1&&!m.resources.iron||kind===6&&!m.resources.coal?'矿藏已尽':kind===2&&!t.trees?'没有林木':finish>=result.limit?'工期不足':
+  const gain=kind<0?'':kind===11?'陆军 +2 队驻地':kind===12?'水军 +2 队驻地':kind===10?(t.level?'提升工速上限':'并行施工 +1'):kind===8?'容量 +200 人':industries[kind]+' · +'+plan.jobs+' 岗';
+  const issue=kind===12&&!t.water?'需临水地块':kind===1&&!t.ore?'没有铁矿':kind===6&&!t.coal?'没有煤层':kind===1&&!m.resources.iron||kind===6&&!m.resources.coal?'矿藏已尽':kind===2&&!t.trees?'没有林木':finish>=result.limit?'工期不足':
     gold>r.current.gold?'镇库不足':wood>r.current.stock[2]?'木材不足':ore>r.current.stock[1]?'矿石不足':'';
   return `<div class="choice"><button class="plan ${kind<0?'demolish':''}" data-build="${kind}" ${issue?'disabled':''}>
     <b>${action}</b><strong>${issue||gain||'不返还材料'}</strong>
@@ -129,7 +125,7 @@ function landPage(r){
     ${cityId?'':r.land.finished.map(p=>`<p class="up">本月完工　${coord(p.plot)} · ${actionName(p)}</p>`).join('')}
     </section>
     <section class="card">${title('town',town.name,`<span>地界 ${m.side} × ${m.side}</span>`)}
-    <p>人口峰值 ${fmt(m.peak)} 人　住房容量 ${fmt(town.capacity)} 人　开放 ${town.openPlots} 格</p>
+    <p>人口峰值 ${fmt(m.peak)} 人　住房 ${housingText(town.endPopulation,town.capacity)}　开放 ${town.openPlots} 格</p>
     <div class="terrain">${industries.map((n,i)=>`<span>${n} <b>${town.productivity[i]}%</b></span>`).join('')}</div>
     <p>${cityId||game.watch?'自治镇自行规划，玩家可查看各地块。':'点击开放地块建造、升级或拆除。工程下单即扣款，完工当月生效。'}</p></section>`;
   if(multi&&cityId===0&&!game.watch&&result.preview)return batchPanel(m,r)+projects;
@@ -139,7 +135,7 @@ function landPage(r){
   if(t.unlock>m.peak)options=`<p>人口峰值达到 ${fmt(t.unlock)} 人后开放，尚差 ${fmt(t.unlock-town.population)} 人。</p>`;
   else if(p)options=`<div class="work-note">${actionName(p)} · ${date(p.finish)} 完工<p>${p.start>r.month?'排队中，'+date(p.start)+' 开工':'剩余 '+(p.finish-r.month)+' 个月'}，完工前原建筑照常运作。</p></div>`;
   else if(kind===9)options='<p>镇公所是聚居地的中心，无法迁移或拆除。</p>';
-  else if(cityId===0 && result.preview&&!game.watch)options=`<div class="plans">${kind<0?[0,1,2,3,4,5,6,7,8,10].map(k=>planButton(t,k,r)).join(''):
+  else if(cityId===0 && result.preview&&!game.watch)options=`<div class="plans">${kind<0?[0,1,2,3,4,5,6,7,8,10,11,12].map(k=>planButton(t,k,r)).join(''):
     (t.level<m.maxLevel?planButton(t,kind,r):'<p>已达最高等级。</p>')+planButton(t,-1,r)}</div>`;
   const measures=b?stats([
     [result.preview?'预计月产':'当月实产',fmt(b.production)+' '+units[kind],names[kind]+' · 全镇 '+fmt(town.output[kind])],
@@ -147,7 +143,7 @@ function landPage(r){
     ['地块质量',t.yield[kind]+' 点 / 级','维护 '+Math.floor(m.plans[kind].gold/120)*t.level+' 金 / 月']])+
     `<p>${recipeText(kind)} · ${outlets[kind]}<br>基础月产 ${result.unitOutput[kind]} ${units[kind]} / 人</p>`+
     '<p>同业共用生产率，按岗位分配就业，再按实际开工人数分配产量，合计与全镇账目一致。</p>':
-    kind===10?`<p>建工所提供一支施工队。当前等级 ${t.level}，维护 ${15*t.level} 金 / 月。</p>`:kind===8?`<p>增加住房容量 ${t.level*200} 人。</p>`:'';
+    kind>=11?`<p>可驻扎 ${t.level*2} 队${kind===12?"水军":"陆军"}，维护 ${Math.floor(m.plans[kind].gold/120)*t.level} 金 / 月。拆除后超编队伍自动遣散。</p><button data-page="military">调度军队 ›</button>`:kind===10?`<p>建工所提供一支施工队。当前等级 ${t.level}，维护 ${15*t.level} 金 / 月。</p>`:kind===8?`<p>增加住房容量 ${t.level*200} 人。</p>`:'';
   return `<section class="card inspector">${title('map',coord(t.id,m)+' · '+structure(kind),`<span>${t.unlock>m.peak?'未开放':p?'施工中':t.level?t.level+' 级':cityId?'空置':'可规划'}</span>`)}
     ${measures}${projectHistory(r,t.id)}<div class="terrain"><span>肥力 <b>${t.soil} 级</b></span><span>水源 <b>${t.water?'临水':'远水'}</b></span><span>煤层 <b>${t.coal?t.coal+' 级':'无'}</b></span><span>铁矿 <b>${t.ore?t.ore+' 级':'无'}</b></span><span>林木 <b>${t.trees?t.trees+' 级':'无'}</b></span></div>${options}</section>`+projects+regionalPanel(m,cityId);
 }
@@ -207,7 +203,7 @@ function officePanel(m,r){
   const o=m.office,active=m.projects.filter(j=>j.start<=r.month).length;
   return `<section class="card">${title('town','工程调度',`<span>工速 ${o.speed}%</span>`)}
   <div class="quotes"><span>施工 <b>${active} / ${o.slots}</b></span><span>排队 <b>${m.projects.length-active}</b></span><span>建工所 <b>${o.slots-2} 座</b></span></div>
-  <p>下个空位　${o.nextStart===r.month?'本月':date(o.nextStart)}　·　预付材料与工程款，按规划顺序排队。每座建工所增加一支队伍，最高等级每级提速 25%。新项目按排定开工时的工速折算整月，向下取整，最少 1 个月。</p></section>`;
+  <p>下个空位　${o.nextStart===r.month?'本月':date(o.nextStart)}　·　预付材料与工程款，按规划顺序排队。每座建工所增加一支队伍，基础工速 60%，最高等级每级加 20 个百分点。开工时按工速向上取整，拆除固定 1 个月。</p></section>`;
 }
 function batchPlan(){
   const m=result.map,k=batchKind,orders=[],plan=m.plans[k<0?9:k];
@@ -216,7 +212,7 @@ function batchPlan(){
     const t=m.plots[id];
     if(!t||t.kind===9||t.unlock>m.peak||m.projects.some(p=>p.plot===id))continue;
     if(k<0?t.kind<0:(t.kind>=0&&t.kind!==k)||t.level>=m.maxLevel||
-        (k!==10&&!t.yield[k])||(k===6&&!m.resources.coal)||(k===1&&!m.resources.iron))continue;
+        (k<10&&!t.yield[k])||(k===12&&!t.water)||(k===6&&!m.resources.coal)||(k===1&&!m.resources.iron))continue;
     const f=k<0?1:t.level+1;
     gold+=plan.gold*f;wood+=plan.wood*f;ore+=plan.ore*f;
     orders.push({plot:id,kind:k});
@@ -228,7 +224,7 @@ function batchPanel(m,r){
   const lack=gold>now.gold||wood>now.stock[2]||ore>now.stock[1];
   return `<section class="card batch">${title('map','批量规划',`<button data-multi>退出多选</button>`)}
     <p>点击加选或取消，Shift 连选矩形。已有同类建筑会升级，其余不符合条件的地块跳过。</p>
-    <div class="chips">${[0,1,2,3,4,5,6,7,8,10,-1].map(k=>`<button data-kind="${k}" aria-pressed="${batchKind===k}">${k<0?'拆除':structure(k)}</button>`).join('')}</div>
+    <div class="chips">${[0,1,2,3,4,5,6,7,8,10,11,12,-1].map(k=>`<button data-kind="${k}" aria-pressed="${batchKind===k}">${k<0?'拆除':structure(k)}</button>`).join('')}</div>
     <p>已选 ${selection.size} 格 · 可执行 ${orders.length} 项 · 跳过 ${selection.size-orders.length} 格<br>
     ${orders.map(b=>coord(b.plot)).join('、')}<br>预付 ${fmt(gold)} 金　木材 ${wood}　矿石 ${ore}</p>
     <div class="hint"><button data-clear>清空</button><button class="primary" data-batch ${lack||!orders.length?'disabled':''}>${lack?'资金或材料不足':'确认'+(batchKind<0?'拆除':'规划')+' '+orders.length+' 项'}</button></div></section>`;

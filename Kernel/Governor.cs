@@ -73,7 +73,7 @@ public static class Governor
     }
 
     // 优先修复将出现的短缺。库存充足才投资高利润产业，防止空岗无限扩张。
-    public static BuildOrder[] Plan(int month,Land land,Town.Opening start,Market.Sector[]? prior)
+    public static BuildOrder[] Plan(int month,Land land,Town.Opening start,Market.Sector[]? prior,int zone)
     {
         var c=start.Counter;
         int people=start.Before.Total;
@@ -94,6 +94,15 @@ public static class Governor
                          .OrderByDescending(k=>start.Sectors[k].Profit).FirstOrDefault(-1);
         if(kind==-1 && c.Gold>100000 && month<600 && !plots.Any(t=>t.Kind==10) && people>1650)
             kind=10;
+        if(kind==-1 && zone==0 && c.Gold>35000 && month>=6)
+        {
+            int facility=land.Capacity(11)==0?11:land.Capacity(12)==0?12:-1;
+            if(facility>=0 && month+5<Town.Limit && c.Stock[1]>=170 && c.Stock[2]>=230)
+            {
+                var site=plots.FirstOrDefault(p=>p.Kind<0 && (facility==11 || p.Water));
+                if(site!=null)return [new(site.Id,facility)];
+            }
+        }
         if(kind==-1)
         {
             var idle=plots.FirstOrDefault(t=>t.Kind is >=0 and <Market.Count && t.Level==1 &&
@@ -107,7 +116,7 @@ public static class Governor
             .OrderByDescending(t=>expand?t.Yield[kind]:t.Level).ThenByDescending(t=>t.Yield[kind]).FirstOrDefault();
         if(best==null)return [];
         int factor=best.Level+1;
-        if(month+plan.Months+best.Level>=Town.Limit || c.Gold<plan.Gold*factor+5000 ||
+        if(month+((plan.Months+best.Level)*100+59)/60>=Town.Limit || c.Gold<plan.Gold*factor+5000 ||
            c.Stock[2]<plan.Wood*factor+140 || c.Stock[1]<plan.Ore*factor+130)return [];
         return [new(best.Id,kind)];
     }

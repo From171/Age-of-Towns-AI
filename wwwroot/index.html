@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>群镇纪元 · 七镇河谷</title>
 <link rel="stylesheet" href="town.css">
@@ -19,7 +20,10 @@
 <script defer src="trade.js"></script>
 <script defer src="development.js"></script>
 <script defer src="charts.js"></script>
+<link rel="stylesheet" href="reports.css">
+<script defer src="reports.js"></script>
 <script defer src="interface.js"></script>
+<script defer src="defense.js"></script>
 <script defer src="town.js"></script>
 </head>
 <body>
@@ -32,7 +36,7 @@
 <div id="map" tabindex="0" aria-label="七镇河谷地图，拖动平移，滚轮缩放，点击城镇进入">
   <div id="terrain"><canvas id="atlas" aria-hidden="true"></canvas></div>
   <canvas id="territories" aria-hidden="true"></canvas>
-  <svg id="routes" aria-label="本月商路"></svg><div id="markers"></div>
+  <svg id="routes" aria-label="在途商路"></svg><div id="markers"></div><div id="camps"></div>
   <div id="district" hidden><div class="board"></div><svg id="walls" aria-hidden="true"></svg></div>
 </div>
 <div id="scaleKey"></div>
@@ -51,6 +55,7 @@
 <button data-page="policy"><i data-i="policy"></i>政策</button>
 <button data-page="people"><i data-i="people"></i>人口</button>
 <button aria-label="贸易" data-page="market"><i data-i="scale"></i>贸易<span id="pending" hidden></span></button>
+<button data-page="military"><i data-i="shield"></i>军事</button>
 <button data-page="book"><i data-i="book"></i>账本</button>
 </nav>
 <div class="layerBar row">
@@ -58,16 +63,17 @@
   <button data-view="city"><i data-i="town"></i>建设地图</button>
   <button data-view="routes"><i data-i="route"></i>商路 <span id="count"></span></button>
 </div>
-<button class="routeInfo" data-trades="all" hidden>陆路 · 水路　｜　成交明细 <i data-i="right"></i></button>
+<button class="routeInfo" data-trades="all" data-index="-3" hidden>陆路 · 水路　｜　在途明细 <i data-i="right"></i></button>
 <div class="zoom">
   <button data-view="reset" title="全图" aria-label="全图"><i data-i="fit"></i></button>
   <button data-view="in" title="放大" aria-label="放大">+</button>
   <output id="zoomLevel">100%</output>
   <button data-view="out" title="缩小" aria-label="缩小">−</button>
 </div>
+<button id="housing" data-page="people"></button>
 <div id="issue" role="alert"></div>
 <aside id="drawer" hidden>
-  <div class="heading"><span id="heading"></span><button id="focus" data-view="focus" title="聚焦选中目标 (F)" hidden>⌖ 聚焦</button><button data-view="hide" aria-label="关闭浮窗">×</button></div>
+  <div class="heading"><span id="heading"></span><button id="expand" data-view="expand">全屏</button><button id="focus" data-view="focus" title="聚焦选中目标 (F)" hidden>⌖ 聚焦</button><button data-view="hide" aria-label="关闭浮窗">×</button></div>
   <div id="scrollPane"><div id="panels"></div><footer id="foot"></footer></div>
 </aside>
 <div class="turn row"><div id="date"></div>
@@ -77,5 +83,6 @@
 <div id="progress"></div></div>
 </main>
 <dialog><div id="dialog"></div><button class="close" data-action="close" aria-label="关闭">×</button></dialog>
+<section id="warnings" role="alert" hidden></section>
 <div id="notice" role="status"></div>
 </body></html>

@@ -30,7 +30,7 @@ function paintTerritories(){
   const canvas=$('#territories'),w=viewport.clientWidth,h=viewport.clientHeight;
   const ratio=Math.min(devicePixelRatio||1,2);
   const maps=districts(),size=scale*tileSpan;
-  const stamp=[w,h,ratio,cx,cy,scale,cityId,game.seed,...maps.map((m,i)=>mapData.towns[i].openPlots+':'+m.buildings.map(b=>b.plot+'-'+m.plots[b.plot].kind+'-'+m.plots[b.plot].level).join()+':'+m.plots.filter(t=>t.kind===8||t.kind===10).map(t=>t.id+'-'+t.kind+'-'+t.level).join()+':'+m.projects.map(p=>p.plot).join())].join('|');
+  const stamp=[w,h,ratio,cx,cy,scale,cityId,game.seed,...maps.map((m,i)=>mapData.towns[i].openPlots+':'+m.buildings.map(b=>b.plot+'-'+m.plots[b.plot].kind+'-'+m.plots[b.plot].level).join()+':'+m.plots.filter(t=>t.kind===8||t.kind>=10).map(t=>t.id+'-'+t.kind+'-'+t.level).join()+':'+m.projects.map(p=>p.plot).join())].join('|');
   if(canvas.dataset.stamp===stamp)return;
   canvas.dataset.stamp=stamp;
   if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
@@ -67,7 +67,7 @@ function paintTerritories(){
           const s=size*(p.kind===9?1:.54+p.level*.105),dx=u+(size-s)/2,dy=v+(size-s)/2;
           c.fillStyle='#66482f';c.fillRect(dx,dy+s*.26,s,s*.78);
           c.fillStyle='#f4d6a2';c.fillRect(dx+.5,dy+s*.28,s*.72,s*.61);
-          c.fillStyle=p.kind===9?'#385a64':p.kind===8?'#b65533':p.kind===10?'#be7923':colors[p.kind];
+          c.fillStyle=p.kind===9?'#385a64':p.kind===8?'#b65533':p.kind===10?'#be7923':p.kind===11?'#923b2f':p.kind===12?'#385a64':colors[p.kind];
           c.beginPath();c.moveTo(dx-s*.1,dy+s*.5);c.lineTo(dx+s*.25,dy);c.lineTo(dx+s*.78,dy);c.lineTo(dx+s*1.1,dy+s*.5);c.fill();
           if(p.kind===9){
             c.fillStyle='#644127';c.fillRect(u+size*.5,v-size*.95,1.8,size);
@@ -116,7 +116,7 @@ function syncDistrict(){
   $('#district').hidden=$('#cityBar').hidden=!city;
   $('#world').classList.toggle('city',city);
   $('#markers').hidden=city;
-  $('#routes').hidden=city;
+
   if(city){
     const m=cityMap(),[x,y]=project(mapData.towns[cityId]);
     const size=scale*tileSpan,span=m.side*size,board=$('#district .board');
@@ -158,15 +158,15 @@ function drawWalls({edges}){
     <path fill="#d29b56" d="M-12 0L0-13 0 2Z"/></g>`).join('');
 }
 
-// 按世界折线与地块边缘的交点绘制近景河道与道路。小格 SVG 自身负责裁切。
+// 按世界折线与地块边缘的交点绘制近景河道，商路单独按在途货物绘制。小格 SVG 自身负责裁切。
 const atlasLines=new Map();
 function connections(id){
   const key=cityId+'-'+tileSpan;
   if(!atlasLines.has(key)){
     const center=mapData.towns[cityId],n=cityMap().side;
-    const layers=Array.from({length:n*n},()=>['','']);
+    const layers=Array.from({length:n*n},()=>'');
     const local=(v,c)=>(v-c)/tileSpan+n/2;
-    for(const edge of result.network.links){
+    for(const edge of result.network.links.filter(e=>e.water)){
       const pts=edge.points.map(([x,y])=>[local(x,center.x),local(y,center.y)]);
       for(let j=1;j<pts.length;j++){
         const [a,b]=pts[j-1],[c,d]=pts[j];
@@ -174,14 +174,14 @@ function connections(id){
         for(let x=Math.max(0,Math.floor(Math.min(a,c)-.5));x<Math.min(n,Math.ceil(Math.max(a,c)+.5));x++){
           const dx=c-a,dy=d-b,u=clamp(((x+.5-a)*dx+(y+.5-b)*dy)/(dx*dx+dy*dy),0,1);
           if(Math.hypot(x+.5-a-dx*u,y+.5-b-dy*u)>1.25)continue;
-          layers[y*n+x][edge.water?0:1]+='M'+(a-x)*100+' '+(b-y)*100+'L'+(c-x)*100+' '+(d-y)*100;
+          layers[y*n+x]+='M'+(a-x)*100+' '+(b-y)*100+'L'+(c-x)*100+' '+(d-y)*100;
         }
       }
     }
     atlasLines.set(key,layers);
   }
-  const [water,road]=atlasLines.get(key)[id];
+  const water=atlasLines.get(key)[id];
   return `<g fill="none" stroke-linecap="round" opacity=".88">
     ${water?`<path d="${water}" stroke="#9fd6dc" stroke-width="76"/><path d="${water}" stroke="#589faa" stroke-width="62"/>`:''}
-    ${road?`<path d="${road}" stroke="#a3814e" stroke-width="32"/><path d="${road}" stroke="#f3cf84" stroke-width="24"/>`:''}</g>`;
+    </g>`;
 }

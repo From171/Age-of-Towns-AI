@@ -8,7 +8,8 @@ internal sealed class Playback
     readonly Dictionary<(int Seed,bool Watch),(Checkpoint Current,Checkpoint? Previous)> latest=[];
     sealed record Checkpoint(World World,int[] Initial,List<Report> Rows);
 
-    static bool Same(Orders a,Orders b)=>b!=null && a.Tax==b.Tax &&
+    static bool Same(Orders a,Orders b)=>b!=null && a.Tax==b.Tax && a.Steward==b.Steward &&
+        (a.Commands??[]).SequenceEqual(b.Commands??[]) &&
         b.Acts!=null && a.Acts.SequenceEqual(b.Acts) && b.Deals!=null && a.Deals.SequenceEqual(b.Deals) &&
         (a.Builds??[]).SequenceEqual(b.Builds??[]) && (a.Declined??[]).SequenceEqual(b.Declined??[]) &&
         (a.Builds==null)==(b.Builds==null) && (a.Declined==null)==(b.Declined==null);

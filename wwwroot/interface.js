@@ -4,10 +4,10 @@ document.addEventListener('pointerdown',e=>pressingPanel=!!e.target.closest('#pa
 for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,()=>pressingPanel=false);
 function deferPanel(){
   if(pressingPanel)return true;
-  if(page==='market'&&tradeView==='prices'&&quote.towns.length*quote.items.length>12&&result.ledger.length%3!==0)return true;
-  if(page==='book'&&((reportType==='month'&&selected>=0)||(reportType==='year'&&reportYear>=0&&reportYear<result.years.length-1)))return true;
+
+
   if(page==='market'&&tradeView==='history'&&tradeMonth===-2)return result.ledger.length%6!==0;
-  return document.activeElement?.matches('#panels .yearInput')|| (CSS.supports('selector(select:open)')&&document.activeElement?.matches('#panels select:open'));
+  return (CSS.supports('selector(select:open)')&&document.activeElement?.matches('#panels select:open'));
 }
 function refreshPanel(panel,html,tick){
   const scroll=$('#scrollPane'),offset=scroll.scrollTop;

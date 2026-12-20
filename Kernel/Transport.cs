@@ -19,7 +19,7 @@ public static class Transport
             while(low<high)
             {
                 int mid=(low+high+1)/2;
-                if(mid*price+Charge(item,mid)<=gold)low=mid;else high=mid-1;
+                if(mid*price+(Charge(item,mid)+1)/2<=gold)low=mid;else high=mid-1;
             }
             return low;
         }

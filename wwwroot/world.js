@@ -1,7 +1,7 @@
 // 摄像机使用图幅坐标。城镇铭牌保持屏幕尺寸，地形、商路及锚点共用同一投影。
 const viewport=document.querySelector('#map');
 let focusTown=0, routesOn=false, mapData, zoom=1, cx=760,cy=428,scale=1;
-const labels={home:'河谷镇',land:'土地规划',people:'人口',market:'城际贸易',book:'账本',policy:'政策'};
+const labels={military:'军事与商路',home:'河谷镇',land:'土地规划',people:'人口',market:'城际贸易',book:'账本',policy:'政策'};
 const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
 const project=t=>[viewport.clientWidth/2+(t.x-cx)*scale, viewport.clientHeight/2+(t.y-cy)*scale];
 function positionMap(){
@@ -23,24 +23,36 @@ function positionMap(){
     marker.style.setProperty('--offset',Math.max(22,(geometry(t.id,districts()[t.id]).bottom*tileSpan+7)*scale)+'px');
     marker.style.setProperty('--townSize',Math.max(52,scale*60)+'px');
   }
-  const lines=[];
-  if(routesOn)result.network.links.forEach((leg,j)=>{
-    const ships=mapData.trades.filter(t=>routeBetween(t.seller,t.buyer,t.strategy).legs.some(k=>Math.abs(k)===j+1));
+  drawCamps();
+  const lines=[],badges=[];
+  result.network.links.forEach((leg,j)=>{
+    const ships=mapData.inTransit.filter(t=>routeBetween(t.seller,t.buyer,t.strategy).legs.some(k=>Math.abs(k)===j+1));
+    if(!ships.length&&!routesOn)return;
     const own=ships.some(t=>!t.seller||!t.buyer);
     const path=leg.points.map(([x,y],k)=>(k?'L':'M')+project({x,y}).join(' ')).join(' ');
-    const label=mapData.towns[leg.a].name+' ↔ '+mapData.towns[leg.b].name+' · '+(leg.water?'水路':'陆路')+' '+leg.km+' km · '+ships.length+' 笔';
+    if(!routesOn){
+      lines.push(`<g class="moving ${leg.water?'waterway':'highway'}" data-leg="${j}"><path d="${path}" class="road"/><path class="flow ${own?'own':''}" d="${path}"/></g>`);
+      return;
+    }
+    const label=mapData.towns[leg.a].name+' ↔ '+mapData.towns[leg.b].name+' · '+(leg.water?'水路':'陆路')+' '+leg.km+' km · '+ships.length+' 笔在途';
+    const risk=mapData.defense.dangers[j];
+    const status=risk.raid?(leg.water?'海盗':'劫匪'):risk.guardUntil?'护送中':risk.safeUntil?'安全':'';
     // 给固定宽度的地名牌让出空间，在折线上寻找最清楚的里程标位置。
     const pts=leg.points.map(([x,y])=>project({x,y}));
     const candidates=pts.slice(1).flatMap(([x,y],i)=>[.25,.5,.75].map(v=>
       [x*v+pts[i][0]*(1-v),y*v+pts[i][1]*(1-v)]));
-    const score=([x,y],i)=>Math.min(...points.map(([u,v])=>Math.max(
-      Math.abs(x-u)/Math.min(115,55+scale*60),Math.abs(y-v-16)/52)))
-      -.05*Math.abs(i-candidates.length/2);
+    const score=([x,y],i)=>{
+      const clear=Math.min(...points.map(([u,v])=>Math.max(
+        Math.abs(x-u)/Math.min(115,55+scale*60),Math.abs(y-v-16)/52)));
+      const overlap=mapData.defense.camps.some(c=>{const [u,v]=project(c);return Math.abs(x-u)<72&&Math.abs(y-v)<40})||badges.some(([u,v])=>Math.abs(x-u)<64&&Math.abs(y-v)<26);
+      return clear-.05*Math.abs(i-candidates.length/2)-(overlap?100:0);
+    };
     const [x,y]=candidates.map((p,i)=>[p,score(p,i)]).sort((a,b)=>b[1]-a[1])[0][0];
-    lines.push(`<g data-route="leg${j}" tabindex="0" role="button" class="${leg.water?'waterway':'highway'} ${ships.length?'':'unused'}" aria-label="商路 ${label}">
-      <title>${label} · 点击查看途经发运</title><path d="${path}" class="road"/>
+    badges.push([x,y]);
+    lines.push(`<g data-route="leg${j}" tabindex="0" role="button" class="${leg.water?'waterway':'highway'} ${ships.length?'':'unused'} ${risk.raid?'risk':risk.guardUntil?'secure':''}" aria-label="商路 ${label}">
+      <title>${label} ${status} · 点击查看在途货物</title><path d="${path}" class="road"/>
       <path class="flow ${own?'own':''}" d="${path}"/><path class="hit" d="${path}"/>
-      <g transform="translate(${x} ${y})" class="km"><rect x="-29" y="-10" width="58" height="20" rx="5"/><text y="4">${leg.km} km</text></g></g>`);
+      <g transform="translate(${x} ${y})" class="km"><rect x="-29" y="-10" width="58" height="20" rx="5"/><text y="4">${status||leg.km+" km"}</text></g></g>`);
   });
   $('#routes').innerHTML=lines.join('');
 }
@@ -112,10 +124,14 @@ function zoomAt(by,x,y){
 function showWorld(r){
   mapData=r.world;tileSpan=result.network.tileSpan;
   $('#drawer').hidden=page==='world';
+  const full=expanded[page]??false;
+  $('#world').classList.toggle('full',full);
+  $('#expand').textContent=full?'侧栏':'全屏';
   $('#focus').hidden=!['home','neighbor','land'].includes(page);
   $('#world').dataset.page=page;
+  $('#world').classList.toggle('pricesOpen',page==='market'&&tradeView==='prices');
   $('#heading').textContent=page==='neighbor'?mapData.towns[focusTown].name:labels[page]||'';
-  $('#count').textContent=mapData.trades.length;
+  $('#count').textContent=mapData.inTransit.length;
   $('.routeInfo').hidden=!routesOn;
   $('[data-view="routes"]').classList.toggle('active',routesOn);
   $('[data-view="realm"]').classList.toggle('active',!routesOn);
@@ -133,7 +149,7 @@ function showWorld(r){
   const city=cityId>=0;
   $('#world').classList.toggle('city',city);
   $('#district').hidden=$('#cityBar').hidden=!city;
-  for(const s of ['#markers','#routes'])$(s).hidden=city;
+  $('#markers').hidden=city;
   $('[data-view="city"]').classList.toggle('active',city);
   $('[data-view="realm"]').classList.toggle('active',!city&&!routesOn);
   $('nav [data-page="land"]').classList.toggle('active',city&&cityId===0);
@@ -156,6 +172,7 @@ function neighbor(r){
     <button data-partner="${t.id}">${game.watch?'查看行情':'与'+t.name+'贸易'} ${icon('right')}</button>
     <button data-trades="${t.id}">贸易明细 ${icon('right')}</button></div></section>`;
 }
+const expanded={};
 function hideDrawer(){
   page='world';previewId++;render();
 }
@@ -187,7 +204,7 @@ window.addEventListener('resize',()=>positionMap());
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('dialog').open&&result)hideDrawer();
   const route=e.target.closest('[data-route]');
-  if(route&&['Enter',' '].includes(e.key)){e.preventDefault();openTrade('history',route.dataset.route);return}
+  if(route&&['Enter',' '].includes(e.key)){e.preventDefault();openTrade('history',route.dataset.route,-3);return}
   if(e.target!==viewport)return;
   if(['+','=','-'].includes(e.key))zoomAt(e.key==='-'?.8:1.25);
   if(e.key==='Home')backToWorld();
@@ -195,7 +212,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',e=>{
   if(!result||busy)return;
   const route=e.target.closest('[data-route]');
-  if(route&&!moved){openTrade('history',route.dataset.route);return}
+  if(route&&!moved){openTrade('history',route.dataset.route,-3);return}
   const d=e.target.closest('button')?.dataset;
   if(!d)return;
   if(d.town!==undefined){
@@ -212,7 +229,8 @@ document.addEventListener('click',e=>{
     openTrade(game.watch?'prices':'orders');
   }
   switch(d.view){
-    case 'focus':focusOn(page==='land'?cityId:page==='home'?0:focusTown,page==='land'?chosenPlot:-1);break;
+    case 'expand':expanded[page]=!$('#world').classList.contains('full');render(true);break;
+    case 'focus':expanded[page]=false;render(true);focusOn(page==='land'?cityId:page==='home'?0:focusTown,page==='land'?chosenPlot:-1);break;
     case 'hide':hideDrawer();break;
     case 'realm':case 'reset':backToWorld();break;
     case 'city':openCity(focusTown);break;

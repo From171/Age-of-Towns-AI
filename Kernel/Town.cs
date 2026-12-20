@@ -37,12 +37,13 @@ public sealed class Town(int seed, Place place,int zone)
     public record Opening(Orders Orders, Government Council, Population.Census Before, LandReport Land,
                           Welfare Well, Market.Sector[] Sectors, Exchange.Counter Counter);
 
+    public int Capacity(bool water)=>land.Capacity(water?12:11);
     public Orders Govern(int month)=>Governor.Policy(month,inventory,population.Count().Total,government);
     public Opening Plan(int month,Opening opening)
     {
         var orders=opening.Orders with {
             Deals=opening.Counter.Decisions.ToArray(),
-            Builds=Governor.Plan(month,land,opening,previous)
+            Builds=Governor.Plan(month,land,opening,previous,zone)
         };
         orders.Validate(autonomous:true);
         return opening with {Orders=orders};
@@ -53,7 +54,7 @@ public sealed class Town(int seed, Place place,int zone)
         orders.Validate();
         var government=council.Decide(month,orders);
         var before=population.Count();
-        var district=land.Begin(month,before.Total,[]);
+        var district=land.Begin(month,before.Total,orders.Builds??[]);
         district=district with { Productivity=district.Productivity.Select((p,i)=>
             i==1 && district.Resources.Iron==0 || i==6 && district.Resources.Coal==0 ? 0 : p*place.Yields[i]/100).ToArray() };
         var well=Welfare.Measure(government,Ages,shortagePenalty,inventory.WarehouseStock.Gold,
@@ -71,7 +72,8 @@ public sealed class Town(int seed, Place place,int zone)
     public Report Close(int month, Opening start, Exchange.Settlement settlement, WorldReport world)
     {
         var (orders,government,before,district,well,sectors,_)=start;
-        district=district with {Started=land.Start(month,orders.Builds??[])};
+        if(district.Started.Length==0 && orders.Builds?.Length>0)
+            district=district with {Started=land.Start(month,orders.Builds)};
         var market=Land.Pay(settlement,district);
         this.government=government;
         previous=sectors;
@@ -103,7 +105,7 @@ public record Simulation(Orders[] History, Orders Draft, int Seed = 171, bool Wa
         if (History == null || Draft == null || History.Length > Town.Limit)
             throw new ArgumentException("存档无效或已超出 100 年。");
         if(Watch && History.Append(Draft).Any(o=>o==null || o.Tax!=null || o.Acts?.Length!=0 ||
-            o.Deals?.Length!=0 || o.Builds?.Length>0 || o.Declined?.Length>0))
+            o.Deals?.Length!=0 || o.Builds?.Length>0 || o.Declined?.Length>0 || o.Commands?.Length>0 || o.Steward!=null))
             throw new ArgumentException("看海模式由七镇自主经营，不能提交玩家指令。");
     }
 
