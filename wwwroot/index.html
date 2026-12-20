@@ -12,23 +12,30 @@
 <script defer src="land.js"></script>
 <link rel="stylesheet" href="world.css">
 <link rel="stylesheet" href="district.css">
+<link rel="stylesheet" href="interface.css">
 <script defer src="atlas.js"></script>
+<script defer src="territory.js"></script>
 <script defer src="world.js"></script>
 <script defer src="trade.js"></script>
+<script defer src="development.js"></script>
+<script defer src="charts.js"></script>
+<script defer src="interface.js"></script>
 <script defer src="town.js"></script>
 </head>
 <body>
 <header><div class="wrap row">
 <div class="brand"><svg viewBox="0 0 48 52" width="40" height="44" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6Q15 8 24 2Q33 8 42 6V26Q41 41 24 49Q7 41 6 26Z"/><path fill="currentColor" stroke="none" d="M12 31V17h5v4h4v-8h-3l6-7 6 7h-3v8h4v-4h5v14H26v-5a2 2 0 0 0-4 0v5Z"/><path d="M13 35q5-3 11 0t11 0m-18 4q4-2 7 0t7 0"/></svg>群镇纪元</div>
 <div id="stocks"></div>
-<div class="tools row"><span id="save"></span><button data-action="help" title="玩法指南" aria-label="玩法指南"><i data-i="help"></i></button><button data-action="settings" title="存档管理" aria-label="存档管理"><i data-i="gear"></i></button></div>
+<div class="tools row"><button data-action="modes" id="modeButton" title="选择游戏模式">模式</button><span id="save"></span><button data-action="help" title="玩法指南" aria-label="玩法指南"><i data-i="help"></i></button><button data-action="settings" title="存档管理" aria-label="存档管理"><i data-i="gear"></i></button></div>
 </div></header>
 <main id="world">
 <div id="map" tabindex="0" aria-label="七镇河谷地图，拖动平移，滚轮缩放，点击城镇进入">
   <div id="terrain"><canvas id="atlas" aria-hidden="true"></canvas></div>
+  <canvas id="territories" aria-hidden="true"></canvas>
   <svg id="routes" aria-label="本月商路"></svg><div id="markers"></div>
-  <div id="district" hidden><div class="board"></div></div>
+  <div id="district" hidden><div class="board"></div><svg id="walls" aria-hidden="true"></svg></div>
 </div>
+<div id="scaleKey"></div>
 <section id="cityBar" hidden></section>
 <div class="compass" aria-hidden="true">
  <svg viewBox="-50 -55 100 105" fill="none" stroke="currentColor">
@@ -60,7 +67,7 @@
 </div>
 <div id="issue" role="alert"></div>
 <aside id="drawer" hidden>
-  <div class="heading"><span id="heading"></span><button data-view="hide" aria-label="关闭浮窗">×</button></div>
+  <div class="heading"><span id="heading"></span><button id="focus" data-view="focus" title="聚焦选中目标 (F)" hidden>⌖ 聚焦</button><button data-view="hide" aria-label="关闭浮窗">×</button></div>
   <div id="scrollPane"><div id="panels"></div><footer id="foot"></footer></div>
 </aside>
 <div class="turn row"><div id="date"></div>

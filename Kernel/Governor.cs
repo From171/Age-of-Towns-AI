@@ -22,7 +22,7 @@ public static class Governor
         Set(5,cash>(last?.Active(5)==true?34000:65000) && !low);
         Set(12,cash>(last?.Active(12)==true?70000:110000) && !low);
         // 资金紧张时避免继续提税压低开工效率，减少对外购口粮的依赖。
-        int tax=cash<8000?24:cash<24000?26:cash>150000?12:cash>55000?17:21;
+        int tax=cash<25000?23:cash>150000?14:cash>55000?18:22;
         return new(tax,changes.ToArray(),[]);
     }
 
@@ -56,16 +56,16 @@ public static class Governor
             {
                 int bid=Exchange.Bid(id,0,i,town),ask=Exchange.Ask(id,0,i,town);
                 int sell=Transport.Path(0,id).Affordable(i,bid,town.Gold-6000,Math.Min(town.Demand(i),home.Stock[i]));
-                int buy=Transport.Path(id,0).Affordable(i,ask,home.Gold,Math.Min(town.Excess(i),home.Demand(i)));
+                int buy=Transport.Path(id,0).Affordable(i,ask,home.Gold,Math.Min(town.Excess(i),home.Demand(i,false)));
                 int lot=i==0?180:40;
                 int q=buy*ask>sell*bid?Math.Min(buy,lot):-Math.Min(sell,lot);
                 int price=q>0?ask:bid;
                 if(Math.Abs(q)*price<=score)continue;
                 score=Math.Abs(q)*price;
-                int months=(month+id)%2==1 && Math.Abs(q)>=12 && month+3<=Town.Limit
-                    && !home.Due.Any(c=>c.Item==i) ? 3 : 1;
+                int months=(month+id)%2==1 && Math.Abs(q)>=12 && month+6<=Town.Limit
+                    && !home.Due.Any(c=>c.Item==i) ? 6 : 1;
                 int budget=q>0?home.Gold:town.Gold-6000;
-                int per=Transport.Path(0,id).Affordable(i,price,budget/months,Math.Abs(q)/months);
+                int per=Transport.Path(q>0?id:0,q>0?0:id).Affordable(i,price,budget/months,Math.Abs(q)/months);
                 if(per>0)best=new(code,new(i,Math.Sign(q)*per,months,id,code),price);
             }
             if(best!=null)yield return best;
@@ -81,14 +81,19 @@ public static class Governor
         var plots=land.Available.ToArray();
         int[] levels=Enumerable.Range(0,Market.Count+1).Select(k=>plots.Where(p=>p.Kind==k).Sum(p=>p.Level)).ToArray();
         int[] priority=[3,0,6,1,2,4,5,7];
+        // 旧矿井在矿藏耗尽后仍有岗位，不能据此追加一笔无法开工的建设指令。
+        bool CanExpand(int k)=>levels[k]>0 && levels[k]<14 &&
+            (k!=1 || start.Land.Resources.Iron>0) && (k!=6 || start.Land.Resources.Coal>0);
         // 库存覆盖月数最短的短缺产业优先，同业过剩时不重复扩建。
-        int kind=priority.Where(k=>levels[k]<8 && c.Stock[k]+c.Transit[k]<c.Monthly[k]*2 &&
+        int kind=priority.Where(k=>CanExpand(k) && c.Stock[k]+c.Transit[k]<c.Monthly[k]*2 &&
             prior[k].Production<c.Monthly[k] && prior[k].OnDuty*10>=prior[k].Workers*8)
             .OrderBy(k=>(c.Stock[k]+c.Transit[k])*100/Math.Max(1,c.Monthly[k])).FirstOrDefault(-1);
-        if(kind==-1 && c.Gold>21000 && people*100>=start.Well.Capacity*50)kind=Market.Count;
+        if(kind==-1 && c.Gold>21000 && people*100>=start.Well.Capacity*78)kind=Market.Count;
         if(kind==-1 && c.Gold>18000 && start.Before.Unemployed>=12)
-            kind=priority.Where(k=>levels[k]<8 && prior[k].Workers>=start.Land.Jobs[k]*9/10 && c.Stock[k]<3*c.Monthly[k])
+            kind=priority.Where(k=>CanExpand(k) && prior[k].Workers>=start.Land.Jobs[k]*9/10 && c.Stock[k]<3*c.Monthly[k])
                          .OrderByDescending(k=>start.Sectors[k].Profit).FirstOrDefault(-1);
+        if(kind==-1 && c.Gold>100000 && month<600 && !plots.Any(t=>t.Kind==10) && people>1650)
+            kind=10;
         if(kind==-1)
         {
             var idle=plots.FirstOrDefault(t=>t.Kind is >=0 and <Market.Count && t.Level==1 &&
@@ -98,7 +103,7 @@ public static class Governor
         }
         var plan=Land.Plan(kind);
         bool expand=kind==Market.Count || start.Before.Unemployed>=25;
-        var best=plots.Where(t=>(t.Kind==-1 || t.Kind==kind && t.Level<3) && t.Yield[kind]>0)
+        var best=kind==10 ? plots.Where(p=>p.Kind==-1).OrderBy(p=>p.Ore+p.Coal+p.Trees+p.Soil).FirstOrDefault() : plots.Where(t=>(t.Kind==-1 || t.Kind==kind && t.Level<3) && t.Yield[kind]>0)
             .OrderByDescending(t=>expand?t.Yield[kind]:t.Level).ThenByDescending(t=>t.Yield[kind]).FirstOrDefault();
         if(best==null)return [];
         int factor=best.Level+1;

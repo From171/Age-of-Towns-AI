@@ -40,10 +40,13 @@ public sealed class Population
         return new(ChildPop.Sum(), jobs, OldPop.Sum(),workingPop.Sum(p=>p.Unemployed));
     }
 
-    public Population()
+    public Population(int zone=0)
     {
         // 开局把职业分散到各月龄，避免一整代人都在同一行业。
         int[] jobs = [200,80,92,116,72,72,84,64,12];
+        // 无矿镇的初始工人就在本地优势行业任职，不在首月制造虚假裁员。
+        if(Region.All[zone].Iron==0){jobs[zone switch {1=>0,3=>2,4=>3,_=>4}]+=jobs[1];jobs[1]=0;}
+        if(Region.All[zone].Coal==0){jobs[zone switch {1=>0,4=>3,_=>5}]+=jobs[6];jobs[6]=0;}
         for (int i = 0; i < ChildPop.Length; i++) ChildPop[i] = 1 + i / 4 % 2;
         // 用生命表的生存曲线分配 120 位老人，避免开局出现大量百岁老人。
         double[] survival = new double[OldPop.Length];
@@ -217,6 +220,15 @@ public sealed class Population
             }
         }
         return assigned;
+    }
+
+    // 用月序分散新居民年龄，不消耗自然死亡的随机序列。
+    public void SettleFamilies(Development migration,int month)
+    {
+        for(int i=0;i<migration.Adults;i++)
+            workingPop[48+(month*53+i*73)%264].Unemployed++;
+        for(int i=0;i<migration.Children;i++)
+            ChildPop[(month*31+i*43)%192]++;
     }
 
     public int Hunger(int foodShortage)

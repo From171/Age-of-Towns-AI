@@ -2,18 +2,18 @@ namespace TownAI;
 
 // 物资和职业的固定顺序：粮食/农民、矿石/矿工、木材/伐木工、工具/工人、亚麻、衣物、煤炭、器皿。
 // Months 为 0 表示调库，1 为一次性交付，其余为按月合同。
-public record Deal(int Item,int Quantity,int Months,int Partner=0,int Request=0);
+public record Deal(int Item,int Quantity,int Months,int Partner=0,int Request=0,int Strategy=0);
 public sealed record Orders(int? Tax, int[] Acts, Deal[] Deals, BuildOrder[]? Builds=null,int[]? Declined=null)
 {
     public static Orders Default => new(null,[],[]);
-    public void Validate()
+    public void Validate(bool autonomous=false)
     {
         if (Tax is <0 or >30 || Acts == null || Acts.Any(i=>i<0||i>=Council.Programs.Length) ||
             Acts.Distinct().Count()!=Acts.Length || Deals == null || Deals.Length>64 || Builds?.Length>Land.HomeSide*Land.HomeSide ||
             Declined?.Length>World.Places.Length || (Declined!=null && Declined.Distinct().Count()!=Declined.Length) ||
             Deals.Any(d=>d is null || d.Item is <0 or >=Market.Count || d.Quantity is 0 or <-100000 or >100000 ||
-                         d.Request<0 || d.Months is <0 or >24 || d.Partner<0 || d.Partner>=World.Places.Length ||
-                         (d.Months==0)!=(d.Partner==0)))
+                         d.Strategy is <0 or >4 || d.Request<0 || d.Months is not (0 or 1 or 6 or 12 or 18 or 24) || d.Partner<0 || d.Partner>=World.Places.Length ||
+                         (d.Months==0 ? d.Partner!=0 : !autonomous && d.Partner==0)))
             throw new ArgumentException("政策或订单超出范围。");
     }
 }
@@ -32,11 +32,11 @@ public static class Market
         [5]=new(1,[0,0,0,0,1,0,0,0]),
         [7]=new(2,[0,1,0,0,0,0,1,0])
     };
-    public static int[] Needs(int n,bool ration=false)=>
-        [ration?(85*n+99)/100:n,0,(n+7)/8,(n+39)/40,0,(n+9)/10,(3*n+19)/20,(3*n+39)/40];
-    public static int[] Monthly(int people,int workers,int life)
+    public static int[] Needs(int n,bool ration=false,int comfort=0)=>
+        [ration?(85*n+99)/100:n,0,(n+7)/8,(n+39)/40,0,(n*(100+comfort)+999)/1000,(3*n+19)/20,(3*n*(100+comfort)+3999)/4000];
+    public static int[] Monthly(int people,int workers,int life,int comfort=0)
     {
-        var need=Needs(people);
+        var need=Needs(people,false,comfort);
         need[3]+=(workers+life-1)/life+4;
         foreach(var (k,r) in Recipes)
             for(int j=0;j<Count;j++)need[j]+=((need[k]+r.Batch-1)/r.Batch)*r.Ingredients[j];
@@ -75,11 +75,16 @@ public static class Market
             return new Sector(price,price+spread,price-spread,output,cost,profit,net);
         }).ToArray();
     }
-    public static int[] Produce(Sector[] sectors,int[] jobs,int[] stock,int[] monthly,Welfare well)
+    public static int[] Produce(Sector[] sectors,int[] jobs,int[] stock,int[] monthly,Welfare well,Endowment resources,bool warehouse)
     {
         int life=well.ToolLife;
         var inputs=new int[Count];
-        int[] room=monthly.Select((n,i)=>Math.Max(0,(7*n+1)/2-stock[i])).ToArray();
+        // 资源产区须同时供给外镇，按可开采量留出出口仓位。
+        int[] room=monthly.Select((n,i)=>Math.Max(0,
+            (i is 1 or 2 or 6 && sectors[i].Output>UnitOutput[i]*1.7m?7*n:(7*n+1)/2)+(warehouse?2*n:0)-stock[i])).ToArray();
+        room[1]=Math.Min(room[1],resources.Iron);
+        room[6]=Math.Min(room[6],resources.Coal);
+        room[2]=Math.Min(room[2],resources.Timber);
         var need=jobs.Select((n,i)=>sectors[i].Output<=0?0:
             (Math.Min(n,(int)Math.Ceiling(room[i]/sectors[i].Output))+life-1)/life).ToArray();
         int total=need.Sum(),available=Math.Min(total,stock[3]);
@@ -124,11 +129,18 @@ public static class Market
     // 未使用的存货不产生税收。按当月实际使用和发运核算可计税数量，扣除全部开工成本。
     public static void Tax(Sector[] sectors,Inventory.Flow[] goods,Government g)
     {
+        // 内销按居民可支付的常价封顶，出口按实收货款。缺货时不能以高估值放大税基。
+        int availability=goods[0].Need==0?0:100*goods[0].Used/goods[0].Need;
         for(int i=0;i<Count;i++)
         {
             var f=goods[i];var s=sectors[i];
             int realized=Math.Min(s.Production,f.Used+f.Input+f.Construction+f.Sent);
-            int taxable=Math.Max(0,realized*s.Price-s.OnDuty*Cost[i]-s.Wear*sectors[3].Price-s.MaterialCost);
+            int domestic=Math.Max(0,realized-f.Sent);
+            int value=domestic*BasePrice[i]*availability/100;
+            int sold=f.ExportRevenue;
+            int expenses=s.OnDuty*Cost[i]+s.Wear*Math.Min(BasePrice[3],sectors[3].Price);
+            for(int k=0;k<Count;k++)expenses+=s.Inputs![k]*Math.Min(BasePrice[k],sectors[k].Price);
+            int taxable=Math.Max(0,value+sold-expenses);
             sectors[i]=s with {Realized=realized,Taxable=taxable,Tax=taxable*g.Tax/100,Subsidy=taxable*g.Subsidies[i]/100};
         }
     }

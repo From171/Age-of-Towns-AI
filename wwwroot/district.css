@@ -1,9 +1,9 @@
 /* 主地图的地块视图。仅放大和移动棋盘，工具栏保持屏幕尺寸。 */
-#district{position:absolute;inset:0;overflow:clip;background:#1c382ca8;backdrop-filter:blur(4px)}
-#district .board{position:absolute;top:0;left:0;gap:1px;border:2px solid #c9be85;border-radius:3px;box-shadow:0 0 0 5px #263e2c,0 10px 40px #0c211a88;will-change:transform;background:#526538}
+#district{position:absolute;inset:0;overflow:clip;pointer-events:none}
+#district .board{position:absolute;top:0;left:0;gap:0;border:0;border-radius:0;box-shadow:none;will-change:transform;background:transparent;pointer-events:auto}
 #district .plot{cursor:pointer;border-radius:0;overflow:hidden}
 #district .plot:before{content:'';position:absolute;inset:0;box-shadow:inset 0 0 10px #624f1c2e}
-#district .plot.closed:before{background:#102d25a8}
+#district .plot.closed:before{background:#102d2530}
 #district .plot.closed:hover:before{background:#142d2873}
 #district .plot.settled{background:linear-gradient(145deg,#f5d79a,#ccad64);box-shadow:inset 0 0 0 2px #f8ebc75e}
 #district .plot[aria-pressed=true]:after{border-color:#fff7a4;box-shadow:inset 0 0 0 2px #ae6729,0 0 5px #fff9b8}
@@ -113,3 +113,51 @@
  #stocks .stock .sub{display:block;font-size:11px;text-align:center}
  #stocks .stock b{font-size:12px}
 }
+
+/* 世界图和地块图共用坐标。各边城墙沿开放格轮廓连续绘制。 */
+#territories{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#scaleKey{position:absolute;top:18px;left:var(--pad);padding:9px 14px;border:1px solid #ceaf6b;border-radius:7px;color:#ffe6ae;background:#14312be6;pointer-events:none;box-shadow:0 2px 10px #102f2a44}
+#scaleKey b{font-size:13px;display:block}
+#scaleKey span{font-size:11px;color:#ece5cb}
+#district .plot{box-shadow:inset 0 0 0 1px #5c522835;border:0 solid #735937}
+#district .plot.closed{opacity:.59}
+#walls{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+#district .mini .plot svg{filter:none}
+#world.city #issue:not(:empty){top:auto;bottom:86px;max-width:45%;font-size:12px}
+#cityBar{max-width:calc(100vw - 190px)}
+#cityBar .tabs button{padding:6px 9px}
+.choice{display:flex;gap:5px}
+.choice .plan{flex:1}
+.choice .predict,#panels .edicts [data-assess]{background:#dce8d7;border:1px solid #b3c5ac;color:#265539;border-radius:6px;padding:8px 10px;flex:none}
+#panels .edicts [data-assess]{margin:8px 6px 0 0;padding:5px 9px}
+.choice .predict:hover{background:#bcd3b2}
+#panels .migration{display:flex;justify-content:space-between;align-items:center;gap:15px;color:#fbefcb;background:linear-gradient(120deg,#254e43,#183a31);border-radius:7px;padding:15px 18px}
+.migration b{display:block;font-size:26px;color:#ffe199}
+.migration small{font-size:12px}
+.sparkbars{height:40px;display:flex;gap:4px;align-items:flex-end;margin-top:6px}
+.sparkbars i{width:9px;border-radius:2px;background:#a3caae}
+.sparkbars i:last-child{background:#ffe19d}
+.deposit{font-size:13px;margin-top:13px;padding-top:9px;border-top:1px solid #ddd6bb}
+.deposit .art{width:23px;height:23px;vertical-align:middle;margin-right:6px}
+.deposit .meter{margin:6px 0;height:6px}
+.deposit small{color:#5c6756;font-size:12px}
+.deposit button{margin-left:10px}
+#world.city:not([data-page=world]) #scaleKey{display:none}
+@media(max-width:1150px){.city #scaleKey{display:none}#cityBar{max-width:none}}
+@media(max-width:760px){#scaleKey{display:none}#world #cityBar .tabs button{padding:4px 6px}}
+
+#world.city #cityBar{z-index:1}
+#dialog .primary{background:#29543f;color:#fff5d3;padding:9px 15px;border-radius:7px}
+#world.city:not([data-page=world]) #cityBar .tabs{flex-wrap:wrap}
+@media(min-width:761px) and (max-width:1040px){
+ #world.city:not([data-page=world]) #cityBar{max-width:calc(100vw - var(--pane) - 120px);left:calc(50% - var(--pane)/2 + 40px);font-size:12px}
+ #cityBar .cityName{font-size:11px}
+}
+
+.region-grid{display:grid;grid-template-columns:auto repeat(3,1fr);align-items:center;gap:0 5px;text-align:right;font-size:clamp(11px,2.9vw,13px);margin-top:15px;font-variant-numeric:tabular-nums}
+.region-grid>*{border-bottom:1px solid #ded9c4;padding-block:8px}
+.region-grid b:first-child,.region-grid button{text-align:left}
+.region-grid button,.sources button{font-weight:600;color:#246249}
+.sources{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0}
+.deposit .sources button{margin:0;background:#e2ead8;border-radius:4px;padding:5px 7px;font-size:12px}
+.sources button:hover,.region-grid button:hover{text-decoration:underline}

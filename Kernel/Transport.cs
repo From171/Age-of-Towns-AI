@@ -3,13 +3,15 @@ namespace TownAI;
 // 线路坐标为地图图幅单位，每单位 0.6 千米。同一份折线用于绘图、路径搜索、计时和计费。
 public static class Transport
 {
+    public const int PlotSpan=8;
     public record Link(int A,int B,bool Water,int[][] Points,int Km);
-    public record Route(int[] Legs,int Road,int Water)
+    public record Route(int[] Legs,int Road,int Water,int Upstream=0,int Transfers=0)
     {
         public int Km=>Road+Water;
-        public int Days=>2+(Road+14)/15+(Water+24)/25+(Road>0 && Water>0?2:0);
+        public int Downstream=>Water-Upstream;
+        public int Days=>Legs.Length==0?0:2+(Road+14)/15+(Downstream+29)/30+(Upstream+19)/20+Transfers*2;
         public int Months=>(Days+29)/30;
-        public int Rate=>3*Road+Water;
+        public int Rate=>3*Road+Water+Upstream+Transfers*30;
         public int Charge(int item,int n)=>n==0?0:4+(int)(((long)Rate*Weights[item]*n+9999)/10000);
         public int Affordable(int item,int price,int gold,int limit)
         {
@@ -22,10 +24,10 @@ public static class Transport
             return low;
         }
     }
-    public record Network(Link[] Links,Route[][] Routes,int[] Weights);
+    public record Network(Link[] Links,Route[][] Routes,int[] Weights,Route[][][] Options,int TileSpan);
     static readonly int[] Weights=[4,15,12,7,5,3,12,8];
     public static readonly Network Map=Build();
-    public static Route Path(int a,int b)=>Map.Routes[a][b];
+    public static Route Path(int a,int b,int strategy=0)=>Map.Options[strategy][a][b];
     static Network Build()
     {
         var places=World.Places;
@@ -52,33 +54,41 @@ public static class Transport
         Add(5,4,true,[958,637],[1024,587],[1102,591],[1157,531]);
         Add(1,5,false,[479,666],[594,659],[663,701],[769,689],[810,661]);
         Add(0,4,false,[833,418],[915,435],[977,414],[1034,427],[1093,472],[1168,458]);
-        var routes=new Route[n][];
+        // 增设南北岸陆路，使河港也能选纯陆运。水路 A 到 B 为顺流，反向需逆流牵引。
+        Add(1,0,false,[466,587],[553,599],[642,552],[700,489]);
+        Add(0,5,false,[786,500],[781,569],[813,623]);
+        Add(5,4,false,[967,668],[1058,636],[1157,573]);
+        // 七镇固定小图，启动时一次枚举无环路径。按整条路径核算换装与分段天数，
+        // 避免把到达同一港口但运输方式不同的状态误合并。
+        var options=Enumerable.Range(0,5).Select(_=>Enumerable.Range(0,n).Select(_=>new Route[n]).ToArray()).ToArray();
         for(int a=0;a<n;a++)
         {
-            routes[a]=new Route[n];
-            var done=new bool[n];
-            var cost=Enumerable.Repeat(int.MaxValue,n).ToArray();
-            cost[a]=0;
-            routes[a][a]=new([],0,0);
-            // Dijkstra，水运单位运费较低，计入时间权重防止无意义绕行。
-            for(int k=0;k<n;k++)
+            var paths=Enumerable.Range(0,n).Select(_=>new List<Route>()).ToArray();
+            void Walk(int u,int visited,Route path,bool? last)
             {
-                int u=Enumerable.Range(0,n).Where(i=>!done[i]).MinBy(i=>cost[i]);
-                done[u]=true;
-                var r=routes[a][u];
+                paths[u].Add(path);
                 for(int j=0;j<links.Count;j++)
                 {
                     var l=links[j];
                     int v=l.A==u?l.B:l.B==u?l.A:-1;
-                    if(v<0||done[v])continue;
-                    int next=cost[u]+l.Km*(l.Water?2:4);
-                    if(next>=cost[v])continue;
-                    cost[v]=next;
-                    routes[a][v]=new([..r.Legs,(u==l.A?1:-1)*(j+1)],
-                        r.Road+(l.Water?0:l.Km),r.Water+(l.Water?l.Km:0));
+                    if(v<0 || (visited&(1<<v))!=0)continue;
+                    Walk(v,visited|(1<<v),new Route([..path.Legs,(u==l.A?1:-1)*(j+1)],
+                        path.Road+(l.Water?0:l.Km),path.Water+(l.Water?l.Km:0),
+                        path.Upstream+(l.Water && u==l.B?l.Km:0),
+                        path.Transfers+(last!=null && last!=l.Water?1:0)),l.Water);
                 }
             }
+            Walk(a,1<<a,new([],0,0),null);
+            for(int b=0;b<n;b++)
+            {
+                var routes=paths[b].OrderBy(r=>r.Km).ThenBy(r=>r.Days).ThenBy(r=>r.Rate).ToArray();
+                options[0][a][b]=routes.MinBy(r=>r.Rate+r.Km)!;
+                options[1][a][b]=routes[0];
+                options[2][a][b]=routes.MinBy(r=>r.Days)!;
+                options[3][a][b]=routes.MinBy(r=>r.Rate)!;
+                options[4][a][b]=routes.First(r=>r.Water==0);
+            }
         }
-        return new(links.ToArray(),routes,Weights);
+        return new(links.ToArray(),options[0],Weights,options,PlotSpan);
     }
 }

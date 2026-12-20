@@ -1,6 +1,7 @@
 // 地图只绘一次，商路和城镇坐标来自与内核寻路相同的图幅。
 function paintAtlas(canvas,towns,network){
-  if(canvas.width===4400)return;
+  if(canvas.width===4400&&canvas.dataset.seed===String(game.seed))return;
+  canvas.dataset.seed=game.seed;
   canvas.width=4400;canvas.height=2480;
   const c=canvas.getContext('2d',{alpha:false});
   c.scale(2,2);c.translate(300,170);
@@ -26,11 +27,11 @@ function paintAtlas(canvas,towns,network){
     c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,Math.PI*2);c.fill();
   }
   const river=network.links.filter(e=>e.water).flatMap(e=>e.points.slice(0,-1));
-  river.push([1220,480],[1280,525],[1352,514],[1408,552],[1502,532]);
+  river.push([1220,484],[1280,525],[1352,514],[1408,552],[1502,532]);
   river.unshift([-330,724],[-122,691],[53,702],[134,642],[219,660],[280,632],[332,646]);
   const coast=y=>1390+113*Math.sin(y*.007+1.2)+75*noise(11,y,84)+24*noise(30,y,29);
   const shore=Array.from({length:311},(_,i)=>[coast(i*4-170),i*4-170]);
-  const ridge=(x,y)=>Math.max(0,1-Math.abs(y-(65+44*Math.sin(x/80)))/135,
+  const ridge=(x,y)=>Math.max(0,1-Math.hypot(x-520,y-177)/135,1-Math.hypot(x-245,y-309)/116,1-Math.abs(y-(65+44*Math.sin(x/80)))/135,
       1-Math.hypot(x-137,(y-284)*.68)/133,1-Math.hypot(x-655,(y-839)*1.6)/177);
   const forest=(x,y)=>noise(x,y,108)*.6+noise(x,y,41)*.25+noise(x,y,16)*.15+
      Math.max(0,.24-Math.hypot(x-1030,y-260)/1180);
@@ -55,10 +56,8 @@ function paintAtlas(canvas,towns,network){
     line([[x,y],[x+rnd()*9,y]],'#e5f9e94a',1);
   }
   for(const [w,col] of [[16,'#486c5660'],[10,'#dec886'],[5,'#f7e9be'],[2,'#e3f8ef']])line(shore,col,w);
-  for(const step of [40]){
-    for(let x=-280;x<1900;x+=step)line([[x,-170],[x,1070]],'#35391e24',.75);
-    for(let y=-160;y<1070;y+=step)line([[-300,y],[1900,y]],'#35391e24',.75);
-  }
+  const maps=districts(),span=network.tileSpan;
+  const districtAt=(x,y)=>towns.some(t=>Math.max(Math.abs(x-t.x),Math.abs(y-t.y))<=maps[t.id].side*span/2);
   for(const t of towns){
     c.save();c.translate(t.x,t.y);c.rotate(t.id%2?.24:-.24);
     for(let i=-5;i<=5;i++)for(let j=-4;j<=4;j++){
@@ -74,7 +73,7 @@ function paintAtlas(canvas,towns,network){
   for(let y=-167;y<1060;y+=9)for(let x=-293;x<coast(y)-16;x+=10){
     const xx=x+rnd()*13,yy=y+rnd()*9;
     const f=forest(xx,yy),a=ridge(xx,yy);
-    if(towns.some(t=>Math.hypot(t.x-xx,t.y-yy)<69))continue;
+    if(districtAt(xx,yy))continue;
     if(a>.29 && rnd()<a*.23){
       const w=12+rnd()*17,h=w*(1+a*.8);
       oval(xx,yy,w*1.24,w*.27,'#544c342c');
@@ -91,11 +90,30 @@ function paintAtlas(canvas,towns,network){
       poly([[xx-w,yy],[xx-h*.22,yy-h*.37],[xx-w*.74,yy-h*.3],[xx,yy-h],[xx,yy-2]],rnd()>.54?'#719348':'#50804d');
     }
   }
-  for(const [w,color] of [[37,'#47614377'],[31,'#8c8a59'],[27,'#eed695'],[23,'#49909a'],[19,'#74bec2'],[12,'#4c9eaf']])line(river,color,w);
+  // 镇界以内用真实地块铺设底图。未开放的山林和农地同样来自内核。
+  for(const town of towns){
+    const m=maps[town.id],n=m.side;
+    for(const p of m.plots){
+      const x=town.x+(p.id%n-n/2)*span,y=town.y+(Math.floor(p.id/n)-n/2)*span;
+      c.fillStyle=p.ore?'#a39a83':p.coal?'#878775':p.trees?'#759354':p.water?'#9ab37c':['','#c7b974','#b2bc69','#cfc561'][p.soil];
+      c.fillRect(x,y,span,span);
+      if(p.ore||p.coal){
+        poly([[x,y+7],[x+4,y+1],[x+8,y+7]],p.ore?'#706c62':'#4b5049');
+        poly([[x+1,y+6],[x+4,y+1],[x+5,y+5]],p.ore?'#dfdbbf':'#8e9689');
+      }else if(p.trees){
+        for(let j=0;j<p.trees;j++){
+          const a=x+2+j*2;
+          poly([[a-2,y+7],[a,y+1+j%2],[a+2,y+7]],j%2?'#42674c':'#27583b');
+        }
+      }else if(p.soil>1)line([[x+1,y+7],[x+7,y+1]],'#e0d586',1);
+      if(p.water)line([[x+1,y],[x+1,y+8]],'#6fa7ad',1.3);
+    }
+  }
+  for(const [w,color] of [[37,'#47614377'],[31,'#8c8a59'],[27,'#eed695'],[23,'#49909a'],[19,'#74bec2'],[12,'#4c9eaf']])line(river,color,w*.32);
   c.setLineDash([6,14,17,20]);line(river,'#c1eae3a1',1.6);c.setLineDash([]);
   for(const e of network.links.filter(e=>!e.water)){
-    for(const [w,color] of [[11,'#63543166'],[8,'#926338'],[5.5,'#efcf8a']])line(e.points,color,w);
-    c.setLineDash([3,7]);line(e.points,'#a57a49',1);c.setLineDash([]);
+    for(const [w,color] of [[11,'#63543166'],[8,'#926338'],[5.5,'#efcf8a']])line(e.points,color,w*.42);
+    c.setLineDash([3,7]);line(e.points,'#a57a49',.65);c.setLineDash([]);
   }
   // 河口在海岸处汇入海面。
   c.save();
@@ -107,49 +125,6 @@ function paintAtlas(canvas,towns,network){
     line([[x,y],[x+9,y-1]],'#e4f9ea55',1);
   }
   c.restore();
-  // 每处聚落使用不同的屋顶色和产业地标。
-  function house(x,y,s,col,tower){
-    c.save();c.translate(x,y);c.scale(s,s);
-    oval(2,1,14,4,'#3f361e75');
-    c.fillStyle='#5c422c';c.fillRect(-11,-15,23,17);
-    c.fillStyle='#e9cd91';c.fillRect(-10,-12,13,13);
-    c.fillStyle='#b88b53';c.fillRect(3,-12,8,13);
-    c.fillStyle='#503d27';c.fillRect(-6,-6,4,7);c.fillRect(6,-9,2,4);
-    poly([[-14,-10],[-5,-23],[7,-23],[15,-12],[3,-9]],'#623927');
-    poly([[-12,-11],[-5,-22],[3,-11]],'#f6d19a');
-    poly([[-5,-22],[7,-22],[14,-12],[3,-11]],col);
-    line([[-13,-11],[-5,-23],[7,-23]],'#ffe8af',1.3);
-    if(tower){
-      c.fillStyle='#f7dea9';c.fillRect(-6,-30,10,13);
-      c.fillStyle='#4f463d';c.fillRect(-4,-28,3,6);
-      poly([[-10,-29],[-1,-45],[8,-29]],col);
-      line([[-1,-43],[-1,-55]],'#603e24',1.2);
-      poly([[-1,-55],[12,-52],[-1,-48]],'#b03722');
-    }
-    c.restore();
-  }
-  const roofs=['#a84f2c','#bb6734','#516072','#745438','#476784','#88618a','#814a33'];
-  for(const t of towns){
-    c.save();c.translate(t.x,t.y);c.scale(t.id?1:1.28,t.id?1:1.28);
-    oval(0,2,60,32,'#493c2475');oval(0,-1,55,29,'#d2aa68');
-    oval(0,-2,51,26,'#e2c488');
-    for(let j=-1;j<=1;j++)for(let i=-2;i<=2;i++){
-      if((!i&&!j)||Math.abs(i)+Math.abs(j)>2)continue;
-      house(21*i+4*j,16*j,.76+rnd()*.27,roofs[t.id],false);
-    }
-    house(0,5,1.35,roofs[t.id],true);
-    if(t.specialty===0){
-      c.translate(-32,3);c.fillStyle='#ffebbf';c.fillRect(-6,-25,12,25);
-      poly([[-9,-25],[0,-35],[9,-25]],'#95442c');
-      c.translate(0,-22);c.rotate(.48);
-      for(let i=0;i<4;i++){c.rotate(Math.PI/2);line([[0,0],[0,19]],'#714829',2);c.fillStyle='#f9ecd1';c.fillRect(0,5,4,14)}
-    }
-    if(t.id===4){
-      poly([[34,29],[68,29],[61,35],[41,35]],'#553821');
-      poly([[49,26],[49,2],[66,26]],'#fff1cc');line([[49,0],[49,29]],'#533a25',1.8);
-    }
-    c.restore();
-  }
   for(const [x,y,name,angle] of [[783,112,'北  境  山  脉',-.08],[494,490,'金  穗  平  原',-.19],[1114,353,'苍  松  林',.15],[979,701,'南  溪  谷',-.11],[1454,423,'东  海',-.04],[642,566,'河  谷  水  道',-.32]]){
     c.save();c.translate(x,y);c.rotate(angle);c.font='bold 17px SimSun,serif';c.textAlign='center';
     c.strokeStyle='#f5ebc190';c.lineWidth=3;c.strokeText(name,0,0);c.fillStyle='#3a4633db';c.fillText(name,0,0);c.restore();

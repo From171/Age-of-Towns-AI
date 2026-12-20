@@ -18,9 +18,9 @@ if not errorlevel 1 (
     exit /b 0
 )
 :compile
-dotnet build TownAI.csproj --nologo
+dotnet build TownAI.csproj -c Release --nologo
 if errorlevel 1 goto fail
-set "APP=%ArtifactsPath%\bin\TownAI\debug\TownAI.dll"
+set "APP=%ArtifactsPath%\bin\TownAI\release\TownAI.dll"
 if /i "%~1"=="--check" (
     dotnet "%APP%" --check
     if errorlevel 1 exit /b 1

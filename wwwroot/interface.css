@@ -1,0 +1,60 @@
+/* 工具栏、模式入口 */
+.heading #focus,#modeButton{font:600 13px/1.2 system-ui;color:#f6d996;border:1px solid #d3b97885;border-radius:6px;width:auto;padding:6px 10px;white-space:nowrap}
+.heading #focus{margin-left:auto;margin-right:10px}
+#focus:hover,#modeButton:hover{background:#e3c48626}
+#routes,#routes [data-route],#routes [data-route] *{outline:none!important;-webkit-tap-highlight-color:transparent}
+#map:has(#routes [data-route]:focus){outline:none}
+#routes [data-route] .km{user-select:none}
+#routes g:focus-visible .flow{stroke:#fff18d;stroke-width:5}
+.modeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+dialog .modeChoice{display:flex;text-align:left;align-items:start;flex-direction:column;padding:22px;gap:14px;color:#fff0c9;background:linear-gradient(130deg,#305c48,#143a32);border:1px solid #b79857;border-radius:10px}
+dialog .modeChoice:last-child{background:linear-gradient(130deg,#355f69,#122f3b)}
+dialog .modeChoice:hover{color:#fff0c9;box-shadow:0 0 0 3px #d6ae64}
+.modeChoice b{font:700 22px var(--serif)}
+.modeChoice span{color:#f1ebd9;font:14px/1.7 system-ui}
+.modeChoice strong{margin-top:auto;color:#ffda88}
+#cityBar [data-multi][aria-pressed=true]{background:#e7ce92;color:#14352d;padding:4px;border-radius:5px}
+.watch .edicts button,.watch [data-action=tax]{display:none}
+.watch #modeButton{background:#325b65}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 12px;align-items:center}
+#panels .chips button,.routing button{padding:7px 10px;background:#f8f7ee;border:1px solid #bfcab8;border-radius:6px}
+#panels .chips [aria-pressed=true],#panels .routing [aria-pressed=true]{color:#fff5d7;background:#275643;border-color:#204e3e}
+#panels .chips button:enabled:hover,.routing button:hover{box-shadow:0 0 0 1px #c49b51}
+.maxQty{font-size:12px;margin-left:auto}
+.routing{display:grid;gap:4px}
+.routing button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#panels .routing span,.routing small{font:12px system-ui;color:inherit}
+#panels .quick button{font-size:12px;padding:5px 9px}
+.card label{font-size:13px;color:#5d6657}
+.card label select{color:#204e3e;background:#fffdf2;border:1px solid #c6cbb4;padding:5px;border-radius:5px}
+#panels .filters{margin-bottom:14px}
+.graph{margin-top:10px;background:#f6f4e9;padding:10px;border-radius:7px}
+.graph svg{display:block;width:100%;cursor:crosshair;overflow:visible}
+.graph svg text{fill:#687160;font:12px system-ui}
+.graph input[type=range]{display:block;width:90%;height:14px;margin:2px auto 12px;accent-color:#336750}
+.keyRows{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:6px 18px;margin:10px 0 4px}
+.keyRows>div{display:flex;gap:6px;align-items:center;font-size:13px}
+.keyRows i{width:10px;height:10px;border-radius:50%}
+.keyRows b{margin-left:auto}
+.honors{margin-top:14px;padding:12px 16px;background:linear-gradient(115deg,#254e43,#19382e);border-radius:7px;color:#fff1c8;font-size:14px}
+.honors b{color:#ffd479;font-size:22px}
+.ranks summary,.rankline{display:grid;align-items:center;grid-template-columns:1fr 1fr 83px;gap:10px;font-size:13px;padding:8px 3px;border-top:1px solid #e2dbca}
+.ranks summary{cursor:pointer}
+.ranks summary:hover{background:#f3eddd}
+.ranks summary b,.rankline b{text-align:right;font-variant-numeric:tabular-nums}
+.ranks strong{background:#ebece2;border-radius:8px;text-align:center;padding:4px}
+.ranks .medal{color:#805309;background:#f4e1ad}
+.rankline meter{width:100%}
+@media(max-width:760px){
+ #modeButton{font-size:12px;padding:4px 6px}
+ #panels>.tabs{gap:4px}
+ #panels>.tabs button{flex:auto}
+ .modeGrid{grid-template-columns:1fr}
+ dialog .modeChoice{padding:14px;gap:8px}
+ #cityBar .cityName{gap:5px}
+}
+@media(max-width:440px){#cityBar .cityName{flex-wrap:wrap;justify-content:center}.cityName select{max-width:96px}}
+
+dialog .modeChoice{white-space:normal;min-width:0;justify-content:flex-start}
+dialog .modeChoice span{white-space:normal}
+#district .plot[data-queued=true] small{background:#4a5567}

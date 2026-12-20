@@ -1,7 +1,7 @@
 namespace TownAI;
 
 // 数量从河谷镇看，正数买入，负数卖出。合同总额只累计实际交付的货款。
-public record Contract(int Item, int Quantity, int Price, int Start, int End, int Partner, int Filled,int Request=0)
+public record Contract(int Item, int Quantity, int Price, int Start, int End, int Partner, int Filled,int Request=0,int Strategy=0)
 {
     public int Paid => Filled * Price;
 }
@@ -31,7 +31,7 @@ public sealed class Exchange
         return amount;
     }
     public record Settlement(int[] Stock,int[] Stored,int Gold,int[] Spot,int[] Cover,int[] Paid,
-        Contract[] Contracts,List<string> Errors,int[] Sent,int[] Received,int[] Transit,int[] Freight);
+        Contract[] Contracts,List<string> Errors,int[] Sent,int[] Received,int[] Transit,int[] Freight,int[] Revenue);
 
     public sealed class Counter(int[] stock,Inventory inventory,int[] monthly,int[] target,
         Market.Sector[] sectors,bool inhabited,int[] received,int[] transit,int[] yields)
@@ -41,50 +41,59 @@ public sealed class Exchange
         public readonly int[] Monthly=monthly,Stock=stock,Stored=inventory.ReserveStock.Items.ToArray();
         public readonly int[] Received=received,Transit=transit,Sent=new int[N],Freight=new int[N];
         public int Gold=inventory.WarehouseStock.Gold;
-        public readonly int[] Paid=new int[N],Spot=new int[N];
+        public readonly int[] Revenue=new int[N],Paid=new int[N],Spot=new int[N];
         public readonly List<Contract> Due=[];
         public readonly List<Deal> Decisions=[];
         public readonly List<string> Errors=[];
         public int Supply(int i)=>inhabited?Math.Max(0,Stock[i]-target[i]*3/4):0;
-        public int Demand(int i)=>inhabited?Math.Max(Deficit(i),target[i]-Stock[i]-Transit[i]):0;
+        // 给玩家保留竞价机会。富裕的非优势产区愿意购入安全库存以上的周转货，
+        // 只补至上限，已在途的订单也占用仓位。额外报价不参与自动撮合。
+        public int Demand(int i,bool bufferAllowed=true)
+        {
+            if(!inhabited)return 0;
+            int buffer=bufferAllowed && Gold>26000 && yields[i]<140 && Sectors[i].Output>0 ? Monthly[i]*4/5:0;
+            return Math.Max(Deficit(i),target[i]+buffer-Stock[i]-Transit[i]);
+        }
         public int Excess(int i)=>inhabited?Math.Max(0,Stock[i]-target[i]):0;
         public int Deficit(int i)
         {
             if(!inhabited)return 0;
             int gap=target[i]-Stock[i]-Transit[i];
             // 劣势产业可在安全库存内用低成本进口替代少量本地生产，避免依赖单一卖家。
-            int replace=yields[i]<97 && Transit[i]==0?Math.Min(Monthly[i]/10,gap+Monthly[i]*3/5):0;
+            // 即使本镇能自给，若其他地区有含运费的成本优势，也可预购一小部分下月用量。
+            int replace=yields[i]<140 && Transit[i]==0 && Gold>14500
+                ? Math.Min(Monthly[i]/8,gap+Monthly[i]*(i==3?11:8)/10):0;
             return Math.Max(0,Math.Max(gap-target[i]/10,replace));
         }
-        public Settlement Settle()=>new(Stock,Stored,Gold,Spot,new int[N],Paid,Due.ToArray(),Errors,Sent,Received,Transit,Freight);
+        public Settlement Settle()=>new(Stock,Stored,Gold,Spot,new int[N],Paid,Due.ToArray(),Errors,Sent,Received,Transit,Freight,Revenue);
     }
 
     // 货价与物流分账。买方承担运费，卖方只收货款。
     public static int Ask(int seller,int buyer,int i,Counter c)=>c.Sectors[i].Buy;
     public static int Bid(int buyer,int seller,int i,Counter c)=>Math.Max(1,c.Sectors[i].Sell);
-    public (Shipment[],TradeRequest[]) Clear(int month,Orders orders,Town.Opening[] open)
+    public (Shipment[],TradeRequest[]) Clear(int month,Orders orders,Town.Opening[] open,bool watch)
     {
         var towns=open.Select(o=>o.Counter).ToArray();
         List<Shipment> tape=[];
         var home=towns[0];
-        int Capacity(int seller,int buyer,int item,int price)
+        int Capacity(int seller,int buyer,int item,int price,int strategy)
         {
             var s=towns[seller];var b=towns[buyer];
             if(!s.Inhabited || !b.Inhabited)return 0;
-            return Transport.Path(seller,buyer).Affordable(item,price,b.Gold,s.Stock[item]);
+            return Transport.Path(seller,buyer,strategy).Affordable(item,price,b.Gold,s.Stock[item]);
         }
-        void Transfer(int seller,int buyer,int item,int n,int price,bool contract,int request=0)
+        void Transfer(int seller,int buyer,int item,int n,int price,bool contract,int request,int strategy)
         {
             if(n==0)return;
             var s=towns[seller];var b=towns[buyer];
-            var path=Transport.Path(seller,buyer);
+            var path=Transport.Path(seller,buyer,strategy);
             int fee=path.Charge(item,n);
-            var sale=new Shipment(seller,buyer,item,n,price,contract,month,month+path.Months,fee,request);
+            var sale=new Shipment(seller,buyer,item,n,price,contract,month,month+path.Months,fee,request,strategy);
             InTransit.Add(sale);
             s.Sent[item]+=n;b.Transit[item]+=n;
             b.Freight[item]+=fee;b.Gold-=fee;
             s.Stock[item]-=n;
-            s.Gold+=sale.Value; b.Gold-=sale.Value;
+            s.Revenue[item]+=sale.Value;s.Gold+=sale.Value; b.Gold-=sale.Value;
             s.Paid[item]-=sale.Value; b.Paid[item]+=sale.Value;
             if(!contract){s.Spot[item]-=n;b.Spot[item]+=n;}
             tape.Add(sale);
@@ -95,8 +104,8 @@ public sealed class Exchange
         foreach(var (owner,c) in contracts)
         {
             int seller=c.Quantity>0?c.Partner:owner, buyer=c.Quantity>0?owner:c.Partner;
-            int n=Math.Min(Math.Abs(c.Quantity),Capacity(seller,buyer,c.Item,c.Price));
-            Transfer(seller,buyer,c.Item,n,c.Price,true,c.Request);
+            int n=Math.Min(Math.Abs(c.Quantity),Capacity(seller,buyer,c.Item,c.Price,c.Strategy));
+            Transfer(seller,buyer,c.Item,n,c.Price,true,c.Request,c.Strategy);
             towns[owner].Due.Add(c with {Filled=n*Math.Sign(c.Quantity)});
         }
 
@@ -116,7 +125,7 @@ public sealed class Exchange
             var other=towns[p];
             int price=q>0?Ask(p,owner,i,other):Bid(p,owner,i,other);
             int seller=q>0?p:owner,buyer=q>0?owner:p;
-            int max=Math.Min(q>0?other.Supply(i):other.Demand(i),Capacity(seller,buyer,i,price));
+            int max=Math.Min(q>0?other.Supply(i):other.Demand(i),Capacity(seller,buyer,i,price,d.Strategy));
             if(Math.Abs(q)>max)
             {
                 local.Errors.Add($"受双方库存、需求与镇库限制，和{World.Places[p].Name}最多可交易{name} {max} 单位。");
@@ -126,14 +135,14 @@ public sealed class Exchange
             {
                 if(local.Due.Any(c=>c.Item==i) || month+d.Months>Town.Limit || Math.Abs(q)>5000)
                 {local.Errors.Add(name+"合同重叠、超出期限或超过每月 5,000 单位。");return;}
-                var contract=new Contract(i,q,price,month,month+d.Months-1,p,q,d.Request);
+                var contract=new Contract(i,q,price,month,month+d.Months-1,p,q,d.Request,d.Strategy);
                 contracts.Add((owner,contract));local.Due.Add(contract);
             }
-            Transfer(seller,buyer,i,Math.Abs(q),price,d.Months>1,d.Request);
+            Transfer(seller,buyer,i,Math.Abs(q),price,d.Months>1,d.Request,d.Strategy);
             local.Decisions.Add(d);
         }
 
-        int[] ids=Enumerable.Range(1,towns.Length-1).ToArray();
+        int[] ids=Enumerable.Range(watch?0:1,towns.Length-(watch?0:1)).ToArray();
         if(month>0)foreach(int id in ids)
             foreach(var deal in Governor.Reserves(towns[id],open[id].Before.Total))Apply(id,deal);
 
@@ -177,13 +186,14 @@ public sealed class Exchange
                 int cash=towns[b].Gold-5500;
                 n=route.Affordable(item,price,cash,Math.Min(n,towns[a].Excess(item)));
                 if(n<8 || n*price*(1+.01*route.Months)+route.Charge(item,n)>towns[b].Sectors[item].Price*n)continue;
-                bool term=n>=24 && month+3<=Town.Limit && !towns[b].Due.Any(c=>c.Item==item)
+                bool term=n>=24 && towns[b].Stock[item]>=towns[b].Monthly[item] && month+6<=Town.Limit && !towns[b].Due.Any(c=>c.Item==item)
                     && cash>=price*n+12;
-                Apply(b,new(item,term?n/3:n,term?3:1,a));
+                Apply(b,new(item,term?n/6:n,term?6:1,a));
             }
         }
 
         // 邀约在玩家新订单之前冻结。客户端只能原样接受一次，未回复不会成交。
+        if(watch)return (tape.ToArray(),[]);
         var offers=Governor.Invite(month,towns).ToArray();
         var handled=new HashSet<int>();
         foreach(int id in orders.Declined??[])

@@ -5,7 +5,7 @@ internal sealed class Playback
 {
     readonly object gate=new();
     // 连续播放会提前取下一帧，保留前一月可立即暂停并修改指令。
-    readonly Dictionary<int,(Checkpoint Current,Checkpoint? Previous)> latest=[];
+    readonly Dictionary<(int Seed,bool Watch),(Checkpoint Current,Checkpoint? Previous)> latest=[];
     sealed record Checkpoint(World World,int[] Initial,List<Report> Rows);
 
     static bool Same(Orders a,Orders b)=>b!=null && a.Tax==b.Tax &&
@@ -13,30 +13,41 @@ internal sealed class Playback
         (a.Builds??[]).SequenceEqual(b.Builds??[]) && (a.Declined??[]).SequenceEqual(b.Declined??[]) &&
         (a.Builds==null)==(b.Builds==null) && (a.Declined==null)==(b.Declined==null);
 
-    static bool Matches(Checkpoint? saved,Orders[] history)
+    static bool Matches(Checkpoint? saved,Orders[] history,bool watch)
     {
         if(saved==null || saved.Rows.Count>history.Length)return false;
+        if(watch)return true; // 看海历史仅含空指令，账本记录的是自治镇实际决策。
         for(int i=0;i<saved.Rows.Count;i++)
             if(!Same(saved.Rows[i].Orders,history[i]))return false;
         return true;
     }
 
-    public Simulation.Result Run(Simulation request,CancellationToken cancel=default)
+    public Simulation.Result Run(Simulation request,CancellationToken cancel=default,bool incremental=false)
+    {
+        var saved=Load(request,cancel);
+        return request.Snapshot(saved.World.Fork(),saved.Initial,saved.Rows,incremental);
+    }
+
+    public Forecast.Impact Compare(Forecast request,CancellationToken cancel=default)
+        =>request.Compare(Load(request.Game,cancel).World,cancel);
+
+    Checkpoint Load(Simulation request,CancellationToken cancel)
     {
         request.Validate();
         var history=request.History;
+        var key=(request.Seed,request.Watch);
         Checkpoint? saved=null,previous=null;
         lock(gate)
         {
-            if(latest.TryGetValue(request.Seed,out var cached))
+            if(latest.TryGetValue(key,out var cached))
             {
                 (saved,previous)=cached;
-                if(!Matches(saved,history))saved=Matches(previous,history)?previous:null;
+                if(!Matches(saved,history,request.Watch))saved=Matches(previous,history,request.Watch)?previous:null;
             }
         }
         if(saved==null)
         {
-            var first=new World(request.Seed);
+            var first=new World(request.Seed,request.Watch);
             saved=new(first,first.Ages,[]);
             previous=null;
         }
@@ -57,19 +68,19 @@ internal sealed class Playback
         cancel.ThrowIfCancellationRequested();
         lock(gate)
         {
-            if(latest.Count>=4 && !latest.ContainsKey(request.Seed))latest.Remove(latest.Keys.First());
-            latest[request.Seed]=(saved,previous);
+            if(latest.Count>=4 && !latest.ContainsKey(key))latest.Remove(latest.Keys.First());
+            latest[key]=(saved,previous);
         }
-        return request.Snapshot(saved.World.Fork(),saved.Initial,saved.Rows);
+        return saved;
     }
 
     // 浏览器保留相同种子的地形及旧账本。每次只替换当前建筑、施工、当年汇总及累计值。
     public record Site(int Id,int Kind,int Level);
-    public record District(int Peak,Site[] Sites,Project[] Projects,Building[] Buildings)
+    public record District(int Peak,Site[] Sites,Project[] Projects,Building[] Buildings,Endowment Resources,Construction Office)
     {
         public static District From(TownMap map)=>new(map.Peak,
             map.Plots.Where(t=>t.Kind>=0).Select(t=>new Site(t.Id,t.Kind,t.Level)).ToArray(),
-            map.Projects,map.Buildings);
+            map.Projects,map.Buildings,map.Resources,map.Office);
     }
     public record Update(int From,Report[] Ledger,Report? Preview,Summary? Year,Summary? Lifetime,District[] Maps);
     public static Update Changes(Simulation.Result result,int from)
